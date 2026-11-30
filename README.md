@@ -23,6 +23,6 @@ O ambiente validado é Linux com Python 3.12, SQLite com FTS5 e Streamlit. Para 
 - [Estado do projeto](docs/PROJECT_STATUS.md) e [roadmap](docs/ROADMAP.md)
 - [Contribuição](CONTRIBUTING.md)
 
-Não há capturas de tela distribuídas: imagens de uso real poderiam expor dados pessoais. O proprietário ainda não selecionou uma licença; consulte-o antes de reutilizar ou redistribuir o código.
+Não há capturas de tela distribuídas: imagens de uso real poderiam expor dados pessoais.
 
-Uma [proposta de licença](docs/LICENSE_PROPOSAL.md) está disponível para decisão do proprietário; ela não concede licença de uso.
+O projeto é distribuído sob a [licença MIT](LICENSE). As dependências possuem licenças próprias.
