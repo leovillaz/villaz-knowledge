@@ -1,0 +1,10 @@
+# Exemplo: forneça usuário e hash no ambiente privado do serviço Caddy.
+{$VILLAZ_HOST} {
+	tls internal
+
+	basic_auth {
+		{$VILLAZ_AUTH_USER} {$VILLAZ_AUTH_HASH}
+	}
+
+	reverse_proxy 127.0.0.1:8503
+}

@@ -1,0 +1,44 @@
+/* Destaque do controle nativo; não altera a área ocupada pela sidebar. */
+[data-testid="stExpandSidebarButton"] {
+    background: #192235;
+    border: 1px solid #536481;
+    border-radius: 8px;
+    min-width: 48px;
+    min-height: 44px;
+}
+
+/* Os contêineres possuem chaves próprias; outros scrolls não são alterados. */
+.st-key-resultados, .st-key-leitor {
+    scrollbar-width: auto;
+    scrollbar-color: #8191ad #192235;
+    scrollbar-gutter: stable;
+}
+.st-key-resultados::-webkit-scrollbar, .st-key-leitor::-webkit-scrollbar {
+    width: 12px;
+}
+.st-key-resultados::-webkit-scrollbar-track, .st-key-leitor::-webkit-scrollbar-track {
+    background: #192235;
+    border-radius: 6px;
+}
+.st-key-resultados::-webkit-scrollbar-thumb, .st-key-leitor::-webkit-scrollbar-thumb {
+    background: #8191ad;
+    border: 2px solid #192235;
+    border-radius: 6px;
+}
+.st-key-resultados::-webkit-scrollbar-thumb:hover, .st-key-leitor::-webkit-scrollbar-thumb:hover {
+    background: #56c4f0;
+}
+
+/* A superfície do chat fica dentro de um contêiner identificado pelo papel. */
+[class*="st-key-message_user_"] [data-testid="stChatMessage"] {
+    background: #253454;
+    border: 1px solid #50658b;
+    border-radius: 10px;
+    padding: 1rem;
+}
+[class*="st-key-message_assistant_"] [data-testid="stChatMessage"] {
+    background: #192235;
+    border: 1px solid #39465d;
+    border-radius: 10px;
+    padding: 1rem;
+}

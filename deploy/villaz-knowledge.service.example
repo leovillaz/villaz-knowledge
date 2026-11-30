@@ -1,0 +1,25 @@
+# Exemplo para instalação em /opt e dados em /var/lib. Ajuste usuário e caminhos.
+[Unit]
+Description=VillaZ Knowledge
+RequiresMountsFor=/var/lib/villaz-knowledge
+
+[Service]
+Type=simple
+User=villaz
+Group=villaz
+WorkingDirectory=/opt/villaz-knowledge
+Environment=VILLAZ_DATABASE=/var/lib/villaz-knowledge/villaz.sqlite3
+Environment=PYTHONPATH=/opt/villaz-knowledge/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/villaz-knowledge/.venv/bin/streamlit run /opt/villaz-knowledge/app.py --server.address=127.0.0.1 --server.port=8503 --server.headless=true --browser.gatherUsageStats=false
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/villaz-knowledge
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Ambiente virtual
+.venv/
+venv/
+
+# Testes e ferramentas
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Configuracoes privadas
+.env
+.env.*
+!.env.example
+
+# Bancos de dados
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Historico e dados pessoais
+data/
+imports/
+backups/
+*.zip
+*.dat
+
+# Logs
+*.log
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+
+# Chaves, certificados e arquivos de backup privados
+*.gpg
+*.pgp
+*.asc
+*.pem
+*.key
+*.p12
+*.pfx
+*.rev
+id_rsa*
+id_ed25519*
