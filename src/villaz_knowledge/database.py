@@ -2,7 +2,7 @@
 
 import sqlite3
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 DOMAIN_SCHEMA = (
     """CREATE TABLE projects (
@@ -31,6 +31,16 @@ DOMAIN_SCHEMA = (
        BEGIN SELECT RAISE(ABORT, 'Revisões são imutáveis'); END""",
 )
 
+CONVERSATION_PROJECT_SCHEMA = (
+    """CREATE TABLE conversation_projects (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, conversation_id)
+    )""",
+    "CREATE INDEX conversation_projects_by_conversation ON conversation_projects(conversation_id)",
+)
+
 
 def migrate_v1_to_v2(connection: sqlite3.Connection) -> None:
     """Evolui explicitamente um banco v1, de forma atômica, sem commits implícitos."""
@@ -46,6 +56,30 @@ def migrate_v1_to_v2(connection: sqlite3.Connection) -> None:
         for statement in DOMAIN_SCHEMA:
             connection.execute(statement)
         connection.execute("PRAGMA user_version = 2")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def migrate_v2_to_v3(connection: sqlite3.Connection) -> None:
+    """Adiciona associações entre projetos e conversas de forma atômica."""
+    if connection.in_transaction:
+        raise ValueError("Encerre a transação antes da migração.")
+    if connection.execute("PRAGMA user_version").fetchone()[0] != 2:
+        raise ValueError("A migração requer esquema versão 2.")
+    expected = {"conversations", "message_nodes", "message_search", "projects",
+                "documents", "document_revisions"}
+    objects = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
+    ) if not row[0].startswith("sqlite_")}
+    if not expected.issubset(objects) or "conversation_projects" in objects:
+        raise ValueError("Esquema v2 inesperado para migração.")
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        for statement in CONVERSATION_PROJECT_SCHEMA:
+            connection.execute(statement)
+        connection.execute("PRAGMA user_version = 3")
         connection.commit()
     except Exception:
         connection.rollback()
@@ -163,7 +197,9 @@ def initialize_database(connection: sqlite3.Connection) -> None:
     """)
         for statement in DOMAIN_SCHEMA:
             connection.execute(statement)
-        connection.execute("PRAGMA user_version = 2")
+        for statement in CONVERSATION_PROJECT_SCHEMA:
+            connection.execute(statement)
+        connection.execute("PRAGMA user_version = 3")
         connection.commit()
     except Exception:
         if connection.in_transaction:

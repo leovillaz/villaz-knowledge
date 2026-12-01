@@ -47,6 +47,16 @@ def search_messages(connection: sqlite3.Connection, query: str, limit: int = 50)
         raise InvalidSearch("Consulta de pesquisa inválida.") from exc
 
 
+def conversation_projects(connection: sqlite3.Connection, conversation_id: str) -> list[sqlite3.Row]:
+    """Lista projetos associados sem carregar mensagens da conversa."""
+    return connection.execute("""
+        SELECT p.id, p.name, p.status, cp.created_at AS linked_at
+        FROM conversation_projects AS cp
+        JOIN projects AS p ON p.id = cp.project_id
+        WHERE cp.conversation_id = ? ORDER BY p.name, p.id
+    """, (conversation_id,)).fetchall()
+
+
 def conversation_paths(connection: sqlite3.Connection, conversation_id: str) -> tuple[str, list[list[sqlite3.Row]], int]:
     """Retorna caminhos raiz-folha e índice da ramificação atual."""
     conversation = connection.execute(

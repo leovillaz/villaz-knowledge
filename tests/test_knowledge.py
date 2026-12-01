@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from villaz_knowledge.database import initialize_database, migrate_v1_to_v2
+from villaz_knowledge.database import initialize_database, migrate_v1_to_v2, migrate_v2_to_v3
 from villaz_knowledge.knowledge import (RevisionConflict, create_document, create_project,
     document_history, get_document, get_project, list_documents, list_projects,
     restore_revision, set_document_status, set_project_status, update_document, update_project)
@@ -38,6 +38,43 @@ class TestKnowledge(unittest.TestCase):
         self.assertTrue(get_project(self.db, project["id"])["created_at"].endswith("+00:00"))
         with self.assertRaises(ValueError):
             create_project(self.db, " ")
+
+    def test_conversation_project_links(self):
+        project = create_project(self.db, "Projeto")
+        other = create_project(self.db, "Outro")
+        self.db.execute("INSERT INTO conversations (id, title) VALUES ('c1', 'Conversa 1')")
+        self.db.execute("INSERT INTO conversations (id, title) VALUES ('c2', 'Conversa 2')")
+        from villaz_knowledge.knowledge import (conversation_project_count,
+            get_conversation_project, link_conversation_project, list_conversation_projects,
+            list_project_conversations, unlink_conversation_project)
+        link_conversation_project(self.db, "c1", project["id"])
+        link_conversation_project(self.db, "c1", other["id"])
+        link_conversation_project(self.db, "c2", project["id"])
+        self.assertEqual(conversation_project_count(self.db, project["id"]), 2)
+        self.assertEqual([row["name"] for row in list_conversation_projects(self.db, "c1")], ["Outro", "Projeto"])
+        self.assertEqual([row["id"] for row in list_project_conversations(self.db, project["id"])], ["c1", "c2"])
+        self.assertEqual(get_conversation_project(self.db, "c1", project["id"])["conversation_title"], "Conversa 1")
+        with self.assertRaises(ValueError):
+            link_conversation_project(self.db, "c1", project["id"])
+        with self.assertRaises(LookupError):
+            link_conversation_project(self.db, "missing", project["id"])
+        with self.assertRaises(LookupError):
+            link_conversation_project(self.db, "c1", "missing")
+        unlink_conversation_project(self.db, "c1", project["id"])
+        self.assertEqual(conversation_project_count(self.db, project["id"]), 1)
+        with self.assertRaises(LookupError):
+            unlink_conversation_project(self.db, "c1", project["id"])
+
+    def test_archived_projects_reject_new_links_and_preserve_existing(self):
+        project = create_project(self.db, "Projeto")
+        self.db.execute("INSERT INTO conversations (id, title) VALUES ('c1', 'Conversa 1')")
+        from villaz_knowledge.knowledge import link_conversation_project, list_project_conversations, set_project_status
+        link_conversation_project(self.db, "c1", project["id"])
+        set_project_status(self.db, project["id"], "archived")
+        self.assertEqual(len(list_project_conversations(self.db, project["id"])), 1)
+        self.db.execute("INSERT INTO conversations (id, title) VALUES ('c2', 'Conversa 2')")
+        with self.assertRaises(ValueError):
+            link_conversation_project(self.db, "c2", project["id"])
 
     def test_revisions_conflict_trash_and_restore(self):
         doc = create_document(self.db, "Título", "Texto 1")
@@ -122,6 +159,8 @@ class TestMigration(unittest.TestCase):
             with closing(sqlite3.connect(path)) as db:
                 migrate_v1_to_v2(db)
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+                migrate_v2_to_v3(db)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
                 self.assertEqual(db.execute("SELECT title FROM conversations").fetchone()[0], "sintética")
                 self.assertEqual(db.execute("SELECT node_id FROM message_search WHERE message_search MATCH 'palavrasintetica'").fetchone()[0], "n")
                 db.execute("INSERT INTO message_nodes VALUES ('c', 'n2', 'n', 'user', 'text', 'novapalavra', 0)")

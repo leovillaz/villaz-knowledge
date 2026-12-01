@@ -1,6 +1,7 @@
 """Apresentação Streamlit dos serviços de projetos e documentos."""
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import streamlit as st
@@ -20,7 +21,7 @@ def open_domain_database(path):
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Versão incompatível")
         db.execute("PRAGMA foreign_keys=ON")
-        allowed = {"projects", "documents", "document_revisions"}
+        allowed = {"projects", "documents", "document_revisions", "conversation_projects"}
         def authorizer(action, arg1, arg2, database, trigger):
             if action == sqlite3.SQLITE_PRAGMA:
                 return sqlite3.SQLITE_OK if arg1.lower() == "foreign_keys" and arg2 is None else sqlite3.SQLITE_DENY
@@ -90,6 +91,59 @@ def projects_page(db):
         st.caption("Nenhum documento associado.")
     for doc in documents:
         st.text(doc["title"] + (" · Lixeira" if doc["status"] == "trashed" else ""))
+    st.markdown("**Conversas associadas**")
+    conversations = service.list_project_conversations(db, selected)
+    if conversations:
+        st.caption(f"{len(conversations)} conversa(s) associada(s)")
+        for conversation in conversations:
+            st.text(conversation["title"] or "Conversa sem título")
+            if st.button("Remover conversa", key=f"unlink_project_{selected}_{conversation['id']}"):
+                if _run(lambda: service.unlink_conversation_project(db, conversation["id"], selected),
+                        "Associação removida.") is None:
+                    continue
+                st.rerun()
+    else:
+        st.caption("Nenhuma conversa associada.")
+    available = service.list_unlinked_conversations(db, selected)
+    if available and project["status"] == "active":
+        labels = {row["id"]: row["title"] or "Conversa sem título" for row in available}
+        chosen = st.selectbox("Conversa para associar", list(labels), format_func=labels.get,
+                              key=f"link_project_selection_{selected}")
+        if st.button("Associar conversa", key=f"link_project_{selected}"):
+            if _run(lambda: service.link_conversation_project(db, chosen, selected),
+                    "Conversa associada."):
+                st.rerun()
+    elif project["status"] == "active":
+        st.caption("Não há conversas disponíveis para associar.")
+
+
+def conversation_projects_panel(database, conversation_id):
+    """Renderiza os vínculos sem interferir na navegação da conversa."""
+    st.markdown("**Projetos associados**")
+    with closing(open_domain_database(database)) as db:
+        projects = service.list_projects(db)
+        linked = service.list_conversation_projects(db, conversation_id)
+    if linked:
+        for project in linked:
+            st.caption(project["name"] + (" · arquivado" if project["status"] == "archived" else ""))
+            if st.button("Remover vínculo", key=f"unlink_conversation_{conversation_id}_{project['id']}"):
+                with closing(open_domain_database(database)) as db:
+                    if _run(lambda: service.unlink_conversation_project(db, conversation_id, project["id"]),
+                            "Vínculo removido."):
+                        st.rerun()
+    else:
+        st.caption("Esta conversa ainda não está associada a nenhum projeto.")
+    available = [project for project in projects if project["status"] == "active"
+                 and project["id"] not in {item["id"] for item in linked}]
+    if available:
+        labels = {project["id"]: project["name"] for project in available}
+        selected = st.selectbox("Projeto para associar", list(labels), format_func=labels.get,
+                                key=f"link_conversation_selection_{conversation_id}")
+        if st.button("Vincular ao projeto", key=f"link_conversation_{conversation_id}"):
+            with closing(open_domain_database(database)) as db:
+                if _run(lambda: service.link_conversation_project(db, conversation_id, selected),
+                        "Conversa vinculada."):
+                    st.rerun()
 
 
 def _load_editor(doc):
