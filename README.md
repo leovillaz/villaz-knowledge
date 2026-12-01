@@ -45,7 +45,7 @@ O **VillaZ Knowledge** nasce para transformar um histórico de conversas em uma 
 ```mermaid
 flowchart TD
     J["Exportação ChatGPT (JSON)"] --> I["Validação e importação"]
-    I --> D[("SQLite v2")]
+    I --> D[("SQLite v3")]
     U["Usuário local"] --> S["Streamlit"]
     S <--> D
     D <--> F[("FTS5 · índice de pesquisa")]
@@ -93,7 +93,7 @@ A importação de conversas é **opcional**. Recomenda-se começar com dados sin
 
 | Etapa proposta | Objetivo | Situação |
 | :--- | :--- | :--- |
-| **Associação de conversas** | Relacionar conversas importadas a projetos. | 📋 Planejado |
+| **Associação de conversas** | Relacionar conversas importadas a um ou mais projetos. | ✅ Implementado nesta branch |
 | **Proveniência** | Vincular documentos a mensagens e fontes originais. | 📋 Planejado |
 | **Decisões rastreáveis** | Registrar decisões com contexto e referências. | 📋 Planejado |
 | **Navegação integrada** | Pesquisar conversas, documentos e decisões em conjunto. | 📋 Planejado |
@@ -112,6 +112,8 @@ As etapas são propostas e dependem de especificação e testes. Consulte o [roa
 | [🔒 Segurança](docs/SECURITY.md) | Privacidade, limites de autenticação e proteção dos dados. |
 | [💾 Backup e recuperação](docs/BACKUP.md) | Snapshots SQLite e criptografia GPG. |
 | [🧪 Desenvolvimento](docs/DEVELOPMENT.md) | Ambiente de desenvolvimento e testes. |
+| [🚀 Processo de release](docs/RELEASE_PROCESS.md) | Branches, revisão, release e rollback. |
+| [🗃️ Migrações](docs/MIGRATIONS.md) | Evolução segura do esquema SQLite. |
 | [📍 Estado do projeto](docs/PROJECT_STATUS.md) | Implementado, validado e pendente. |
 | [🗺️ Roadmap](docs/ROADMAP.md) | Próximas funcionalidades propostas. |
 

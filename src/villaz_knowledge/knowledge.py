@@ -68,6 +68,103 @@ def list_projects(connection):
     return [dict(zip(names, row)) for row in cursor]
 
 
+def link_conversation_project(connection, conversation_id, project_id):
+    """Associa uma conversa a um projeto ativo, sem copiar o conteúdo."""
+    _required(conversation_id, "Conversa")
+    _required(project_id, "Projeto")
+    with _atomic(connection):
+        project = get_project(connection, project_id)
+        if project["status"] == "archived":
+            raise ValueError("Projetos arquivados não aceitam novas associações.")
+        if connection.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone() is None:
+            raise LookupError("Conversa não encontrada.")
+        if connection.execute(
+            "SELECT 1 FROM conversation_projects WHERE project_id = ? AND conversation_id = ?",
+            (project_id, conversation_id),
+        ).fetchone() is not None:
+            raise ValueError("A conversa já está associada ao projeto.")
+        connection.execute(
+            "INSERT INTO conversation_projects (project_id, conversation_id, created_at) VALUES (?, ?, ?)",
+            (project_id, conversation_id, _now()),
+        )
+    return get_conversation_project(connection, conversation_id, project_id)
+
+
+def get_conversation_project(connection, conversation_id, project_id):
+    return _get(connection, """
+        SELECT cp.project_id, cp.conversation_id, cp.created_at,
+               p.name AS project_name, p.status AS project_status,
+               c.title AS conversation_title
+        FROM conversation_projects AS cp
+        JOIN projects AS p ON p.id = cp.project_id
+        JOIN conversations AS c ON c.id = cp.conversation_id
+        WHERE cp.conversation_id = ? AND cp.project_id = ?
+    """, (conversation_id, project_id))
+
+
+def unlink_conversation_project(connection, conversation_id, project_id):
+    _required(conversation_id, "Conversa")
+    _required(project_id, "Projeto")
+    with _atomic(connection):
+        result = connection.execute(
+            "DELETE FROM conversation_projects WHERE conversation_id = ? AND project_id = ?",
+            (conversation_id, project_id),
+        )
+        if result.rowcount != 1:
+            raise LookupError("Associação não encontrada.")
+    return True
+
+
+def list_project_conversations(connection, project_id):
+    _required(project_id, "Projeto")
+    get_project(connection, project_id)
+    cursor = connection.execute("""
+        SELECT c.id, c.title, c.created_at, c.updated_at, cp.created_at AS linked_at
+        FROM conversation_projects AS cp
+        JOIN conversations AS c ON c.id = cp.conversation_id
+        WHERE cp.project_id = ? ORDER BY c.title, c.id
+    """, (project_id,))
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor]
+
+
+def list_unlinked_conversations(connection, project_id):
+    _required(project_id, "Projeto")
+    get_project(connection, project_id)
+    cursor = connection.execute("""
+        SELECT c.id, c.title, c.created_at, c.updated_at
+        FROM conversations AS c
+        WHERE NOT EXISTS (
+            SELECT 1 FROM conversation_projects AS cp
+            WHERE cp.project_id = ? AND cp.conversation_id = c.id
+        )
+        ORDER BY c.title, c.id
+    """, (project_id,))
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor]
+
+
+def list_conversation_projects(connection, conversation_id):
+    _required(conversation_id, "Conversa")
+    if connection.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone() is None:
+        raise LookupError("Conversa não encontrada.")
+    cursor = connection.execute("""
+        SELECT p.id, p.name, p.status, cp.created_at AS linked_at
+        FROM conversation_projects AS cp
+        JOIN projects AS p ON p.id = cp.project_id
+        WHERE cp.conversation_id = ? ORDER BY p.name, p.id
+    """, (conversation_id,))
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor]
+
+
+def conversation_project_count(connection, project_id):
+    get_project(connection, project_id)
+    return connection.execute(
+        "SELECT count(*) FROM conversation_projects WHERE project_id = ?", (project_id,)
+    ).fetchone()[0]
+
+
 def update_project(connection, identifier, *, name, description=None, status=None):
     _required(name, "Nome")
     if status not in (None, "active", "archived") or (description is not None and not isinstance(description, str)):

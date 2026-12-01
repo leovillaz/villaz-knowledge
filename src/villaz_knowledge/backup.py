@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from villaz_knowledge.database import SCHEMA_VERSION
+
 
 class BackupError(Exception):
     pass
@@ -38,7 +40,7 @@ def snapshot(source, destination):
     with closing(sqlite3.connect(source.resolve(strict=True).as_uri() + '?mode=ro', uri=True)) as src:
         with closing(sqlite3.connect(destination)) as dst:
             src.backup(dst)
-            if dst.execute('PRAGMA user_version').fetchone()[0] != 2:
+            if dst.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
                 raise BackupError('Versão do banco incompatível.')
             if dst.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                 raise BackupError('Snapshot não passou na verificação de integridade.')

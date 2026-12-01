@@ -9,7 +9,8 @@ import streamlit as st
 
 from villaz_knowledge.queries import InvalidSearch, conversation_paths, open_readonly, search_messages
 from villaz_knowledge.presentation import safe_markdown
-from villaz_knowledge.web_knowledge import documents_page, open_domain_database, projects_page
+from villaz_knowledge.web_knowledge import (conversation_projects_panel, documents_page,
+                                             open_domain_database, projects_page)
 
 
 PAGE_SIZE = 20
@@ -135,5 +136,6 @@ try:
                                     with st.chat_message(role if role in ("user", "assistant") else "assistant"):
                                         st.caption(label)
                                         st.markdown(safe_markdown(node["text_content"]), unsafe_allow_html=False)
+                        conversation_projects_panel(database, selected)
 except (OSError, ValueError, LookupError, sqlite3.Error):
     st.error("Não foi possível abrir ou consultar o banco. Verifique o caminho e a compatibilidade.")
