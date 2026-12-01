@@ -1,6 +1,7 @@
 """Apresentação Streamlit dos serviços de projetos e documentos."""
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import streamlit as st
@@ -119,14 +120,14 @@ def projects_page(db):
 def conversation_projects_panel(database, conversation_id):
     """Renderiza os vínculos sem interferir na navegação da conversa."""
     st.markdown("**Projetos associados**")
-    with open_domain_database(database) as db:
+    with closing(open_domain_database(database)) as db:
         projects = service.list_projects(db)
         linked = service.list_conversation_projects(db, conversation_id)
     if linked:
         for project in linked:
             st.caption(project["name"] + (" · arquivado" if project["status"] == "archived" else ""))
             if st.button("Remover vínculo", key=f"unlink_conversation_{conversation_id}_{project['id']}"):
-                with open_domain_database(database) as db:
+                with closing(open_domain_database(database)) as db:
                     if _run(lambda: service.unlink_conversation_project(db, conversation_id, project["id"]),
                             "Vínculo removido."):
                         st.rerun()
@@ -139,7 +140,7 @@ def conversation_projects_panel(database, conversation_id):
         selected = st.selectbox("Projeto para associar", list(labels), format_func=labels.get,
                                 key=f"link_conversation_selection_{conversation_id}")
         if st.button("Vincular ao projeto", key=f"link_conversation_{conversation_id}"):
-            with open_domain_database(database) as db:
+            with closing(open_domain_database(database)) as db:
                 if _run(lambda: service.link_conversation_project(db, conversation_id, selected),
                         "Conversa vinculada."):
                     st.rerun()

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from villaz_knowledge.knowledge import create_document, create_project, get_document, update_document
 from villaz_knowledge.storage import open_database
-from villaz_knowledge.web_knowledge import open_domain_database
+from villaz_knowledge.web_knowledge import conversation_projects_panel, open_domain_database
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -37,6 +37,51 @@ class TestWriteConnection(unittest.TestCase):
                 db.execute("PRAGMA user_version=1")
             with self.assertRaises(ValueError):
                 open_domain_database(path)
+
+
+class TestPanelConnections(unittest.TestCase):
+    def assert_closed(self, connection):
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connection.execute("SELECT 1")
+
+    def test_read_connection_closed_on_success_and_exception(self):
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                db = sqlite3.connect(":memory:")
+                with patch("villaz_knowledge.web_knowledge.open_domain_database", return_value=db), \
+                     patch("villaz_knowledge.web_knowledge.service.list_projects", side_effect=RuntimeError("falha") if fails else None, return_value=[]), \
+                     patch("villaz_knowledge.web_knowledge.service.list_conversation_projects", return_value=[]), \
+                     patch("villaz_knowledge.web_knowledge.st"):
+                    if fails:
+                        with self.assertRaises(RuntimeError):
+                            conversation_projects_panel("sintetico", "c")
+                    else:
+                        conversation_projects_panel("sintetico", "c")
+                self.assert_closed(db)
+
+    def test_write_connections_closed_on_rerun_and_exception(self):
+        project = {"id": "p", "name": "Projeto", "status": "active"}
+        class Rerun(BaseException):
+            pass
+
+        for operation in ("link", "unlink"):
+            for fails in (False, True):
+                with self.subTest(operation=operation, fails=fails):
+                    read_db, write_db = sqlite3.connect(":memory:"), sqlite3.connect(":memory:")
+                    linked = [project] if operation == "unlink" else []
+                    service_method = ("unlink_conversation_project" if linked else "link_conversation_project")
+                    with patch("villaz_knowledge.web_knowledge.open_domain_database", side_effect=[read_db, write_db]), \
+                         patch("villaz_knowledge.web_knowledge.service.list_projects", return_value=[project]), \
+                         patch("villaz_knowledge.web_knowledge.service.list_conversation_projects", return_value=linked), \
+                         patch("villaz_knowledge.web_knowledge.service." + service_method, side_effect=RuntimeError("falha") if fails else None, return_value=True), \
+                         patch("villaz_knowledge.web_knowledge.st") as st:
+                        st.button.return_value = True
+                        st.selectbox.return_value = "p"
+                        st.rerun.side_effect = Rerun()
+                        with self.assertRaises(RuntimeError if fails else Rerun):
+                            conversation_projects_panel("sintetico", "c")
+                    self.assert_closed(read_db)
+                    self.assert_closed(write_db)
 
 
 @unittest.skipIf(AppTest is None, "Streamlit não instalado")
