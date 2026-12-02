@@ -54,6 +54,13 @@ chmod +x "$3/bin/python"
             self.assertEqual((releases / commit / 'app.py').read_text(), 'version = 1\n')
             self.assertEqual((releases / commit / '.release-commit').read_text().strip(), commit)
             self.assertNotEqual(run(commit, releases).returncode, 0)
+            (repo / '.gitattributes').write_text('app.py export-ignore\n')
+            subprocess.run(['git', '-C', str(repo), 'add', '.gitattributes'], check=True)
+            subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Fixture', '-c',
+                            'user.email=fixture@example.invalid', 'commit', '-qm', 'ignore'], check=True)
+            ignored = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+            self.assertNotEqual(run(ignored, releases).returncode, 0)
+            self.assertFalse((releases / ignored).exists())
 
 
 class ReleaseSwitchTests(unittest.TestCase):
@@ -72,17 +79,42 @@ class ReleaseSwitchTests(unittest.TestCase):
             db.execute('PRAGMA user_version=3')
             db.execute('CREATE TABLE marker (value TEXT)')
             db.execute("INSERT INTO marker VALUES ('preservado')")
-        self.old = self.make_release('old', 3)
-        self.new = self.make_release('new', 3)
+        self.old = self.make_release('a' * 40, 3)
+        self.new = self.make_release('b' * 40, 3)
         (self.root / 'current').symlink_to(self.old)
         self.bin = self.base / 'bin'
         self.bin.mkdir()
         self.log = self.base / 'calls'
-        self.command('systemctl', '#!/bin/bash\necho "$*" >> "$LOG"\nif [[ $1 == show ]]; then echo inactive; fi\n')
+        self.command('systemctl', '''#!/bin/bash
+echo "$*" >> "$LOG"
+if [[ $1 == show && $2 == -p ]]; then
+    if [[ -n ${SEEN:-} ]]; then
+        flock -n "$BACKUP_LOCK" true || exit 9
+        if [[ ! -e "$SEEN" ]]; then touch "$SEEN"; echo active; exit 0; fi
+    fi
+    echo inactive; exit 0
+fi
+if [[ $1 == show ]]; then
+    unit=$2; property=$4
+    case "$property" in
+        WorkingDirectory) echo "$APP_ROOT/current" ;;
+        EnvironmentFiles) echo ;;
+        User) echo service-user ;;
+        Environment) if [[ $unit == villaz-knowledge.service ]]; then echo "VILLAZ_DATABASE=$APP_DB PYTHONPATH=$APP_ROOT/current/src"; else echo "PYTHONPATH=$APP_ROOT/current/src"; fi ;;
+        Unit) echo villaz-backup.service ;;
+        ExecStart) if [[ $unit == villaz-knowledge.service ]]; then
+            echo "{ path=$APP_ROOT/current/.venv/bin/streamlit ; argv[]=$APP_ROOT/current/.venv/bin/streamlit run $APP_ROOT/current/app.py --server.address=127.0.0.1 --server.port=8503 --server.headless=true --browser.gatherUsageStats=false ; }"
+        else
+            echo "{ path=$APP_ROOT/current/.venv/bin/python ; argv[]=$APP_ROOT/current/.venv/bin/python -m villaz_knowledge.backup --database $APP_DB --directory $APP_BACKUP --fingerprint fingerprint --identity identity --mount / ; }"
+        fi ;;
+    esac
+fi
+''')
         self.command('curl', '#!/bin/bash\n[[ ! -e "$FAIL_HEALTH" ]] && echo ok\n')
         self.command('sleep', '#!/bin/bash\nexit 0\n')
         self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}', LOG=str(self.log),
-                        FAIL_HEALTH=str(self.base / 'fail'))
+                        FAIL_HEALTH=str(self.base / 'fail'), APP_ROOT=str(self.root),
+                        APP_DB=str(self.database), APP_BACKUP=str(self.backup))
 
     def command(self, name, content):
         path = self.bin / name
@@ -98,6 +130,7 @@ class ReleaseSwitchTests(unittest.TestCase):
         (package / '__init__.py').touch()
         (package / 'database.py').write_text(f'SCHEMA_VERSION = {version}\n')
         (release / 'app.py').touch()
+        (release / '.release-commit').write_text(name + '\n')
         return release
 
     def run_switch(self, target=None, database=None):
@@ -128,11 +161,33 @@ class ReleaseSwitchTests(unittest.TestCase):
 
     def test_failed_health_rolls_back_and_restores_timer(self):
         (self.base / 'fail').touch()
-        self.assertNotEqual(self.run_switch().returncode, 0)
+        result = self.run_switch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Falha de saúde da release anterior', result.stderr)
         self.assertEqual((self.root / 'current').resolve(), self.old)
         self.assertIn('restart villaz-knowledge.service', self.log.read_text())
         self.assertIn('start villaz-backup.timer', self.log.read_text())
         self.assert_preserved()
+
+    def test_health_is_checked_after_restoring_previous_release(self):
+        self.command('curl', '''#!/bin/bash
+echo "$(readlink -f "$APP_ROOT/current")" >> "$LOG"
+[[ $(readlink -f "$APP_ROOT/current") == "$EXPECTED_OLD" ]] && echo ok
+''')
+        self.env['EXPECTED_OLD'] = str(self.old)
+        result = self.run_switch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('Falha de saúde da release anterior', result.stderr)
+        self.assertIn(str(self.old), self.log.read_text())
+        self.assertEqual((self.root / 'current').resolve(), self.old)
+
+    def test_failure_between_stop_and_link_change_starts_old_release(self):
+        self.command('mv', '#!/bin/bash\nexit 1\n')
+        result = self.run_switch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.root / 'current').resolve(), self.old)
+        self.assertIn('restart villaz-knowledge.service', self.log.read_text())
+        self.assertIn('start villaz-backup.timer', self.log.read_text())
 
     def test_busy_backup_lock_prevents_switch(self):
         with (self.backup / '.backup.lock').open('r+') as lock:
@@ -145,18 +200,22 @@ class ReleaseSwitchTests(unittest.TestCase):
     def test_running_backup_finishes_before_lock_is_taken(self):
         self.env['BACKUP_LOCK'] = str(self.backup / '.backup.lock')
         self.env['SEEN'] = str(self.base / 'seen')
-        self.command('systemctl', '''#!/bin/bash
-echo "$*" >> "$LOG"
-if [[ $1 == show ]]; then
-    flock -n "$BACKUP_LOCK" true || exit 9
-    if [[ ! -e "$SEEN" ]]; then touch "$SEEN"; echo active; exit 0; fi
-    echo inactive
-fi
-''')
         self.assertEqual(self.run_switch().returncode, 0)
         self.assertTrue((self.base / 'seen').exists())
         self.assertIn('start villaz-backup.timer', self.log.read_text())
         self.assert_preserved()
+
+    def test_rejects_incomplete_release_and_service_mismatch(self):
+        (self.new / '.release-commit').unlink()
+        self.assertNotEqual(self.run_switch().returncode, 0)
+        (self.new / '.release-commit').write_text(self.new.name + '\n')
+        self.env['APP_DB'] = str(self.base / 'other.sqlite3')
+        self.assertNotEqual(self.run_switch().returncode, 0)
+        self.env['APP_DB'] = str(self.database)
+        self.env['APP_BACKUP'] = str(self.base / 'other-backup')
+        self.assertNotEqual(self.run_switch().returncode, 0)
+        self.assertEqual((self.root / 'current').resolve(), self.old)
+        self.assertNotIn('stop villaz-backup.timer', self.log.read_text())
 
     def test_invalid_paths_rejected(self):
         outside = self.base / 'outside'

@@ -14,9 +14,29 @@ target=$releases/$commit
 [[ ! -e $target && ! -L $target ]] || { echo 'Release já existe.' >&2; exit 1; }
 mkdir -- "$target"
 stage=$target
-trap 'rm -rf -- "$stage"' EXIT
+tree=
+trap '[[ -z $tree ]] || rm -f -- "$tree"; rm -rf -- "$stage"' EXIT
+tree=$(mktemp "$releases/.git-tree.XXXXXXXX")
 # git archive ignora alterações locais e só exporta arquivos do commit especificado.
 git -C "$repo" archive "$commit" | tar -x -C "$stage"
+# Não aceitar export-ignore, export-subst, submódulos ou arquivos diferentes do commit.
+git -C "$repo" ls-tree -r -z --full-tree "$commit" > "$tree"
+while IFS= read -r -d '' entry; do
+    metadata=${entry%%$'\t'*}; path=${entry#*$'\t'}
+    read -r mode kind expected <<< "$metadata"
+    case $mode in
+        100644|100755)
+            [[ -f $stage/$path && ! -L $stage/$path ]] || { echo 'Arquivo versionado ausente.' >&2; exit 1; }
+            [[ $mode == 100755 && -x $stage/$path || $mode == 100644 && ! -x $stage/$path ]] || { echo 'Permissões divergentes.' >&2; exit 1; }
+            actual=$(git hash-object --no-filters -- "$stage/$path") ;;
+        120000)
+            [[ -L $stage/$path ]] || { echo 'Link versionado ausente.' >&2; exit 1; }
+            actual=$(readlink -n -- "$stage/$path" | git hash-object --stdin) ;;
+        *) echo 'Tipo de arquivo versionado não suportado.' >&2; exit 1 ;;
+    esac
+    [[ $kind == blob && $actual == "$expected" ]] || { echo 'Conteúdo versionado divergente.' >&2; exit 1; }
+done < "$tree"
+rm -f -- "$tree"
 [[ -f $stage/pyproject.toml && -f $stage/deploy/requirements-lock.txt && -f $stage/app.py && -f $stage/tests/test_database.py ]] || { echo 'Conteúdo versionado incompleto.' >&2; exit 1; }
 python3.12 -m venv "$stage/.venv"
 py=$stage/.venv/bin/python
