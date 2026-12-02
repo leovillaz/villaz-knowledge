@@ -1,0 +1,774 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  Activity, BookOpen, ChevronDown, ChevronRight,
+  FileText, Folder, History, Layers, Link2,
+  MessageSquare, Search, ShieldCheck, Tag,
+  ArrowUpRight, AlertCircle, Menu, X,
+} from 'lucide-react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import Editor from './Editor'
+import CreateDialog from './CreateDialog'
+import ManageDialog from './ManageDialog'
+import Library from './Library'
+import { FolderKanban } from 'lucide-react'
+import { Settings2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
+
+import {
+  api,
+  type Health,
+  type Workspace,
+  type PageNode,
+  type Page,
+  type Tag as PageTag,
+  type References,
+  type Revision,
+  type Source,
+  type SearchResult,
+} from './api'
+
+function Panel({
+  title,
+  icon,
+  children,
+}: {
+  title: string
+  icon?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="hud-panel">
+      <header className="panel-heading">
+        {icon}
+        <span>{title}</span>
+      </header>
+      <div className="panel-body">{children}</div>
+    </section>
+  )
+}
+
+function Tree({
+  nodes,
+  parent = null,
+  selected,
+  onSelect,
+  depth = 0,
+  ancestors = [],
+}: {
+  nodes: PageNode[]
+  parent?: string | null
+  selected: string
+  onSelect: (id: string) => void
+  depth?: number
+  ancestors?: string[]
+}) {
+  const [collapsed, setCollapsed] = useState<string[]>([])
+
+  const children = nodes
+    .filter(n => n.parent_id === parent && !ancestors.includes(n.id))
+    .sort((a, b) => a.position - b.position)
+
+  return (
+    <>
+      {children.map(node => {
+        const hasChildren = nodes.some(n => n.parent_id === node.id)
+        const open = !collapsed.includes(node.id)
+
+        return (
+          <div key={node.id}>
+            <div
+              className={`tree-row ${selected === node.id ? 'selected' : ''}`}
+              style={{ paddingLeft: 8 + Math.min(depth, 12) * 14 }}
+            >
+              {hasChildren ? (
+                <button
+                  className="tree-toggle"
+                  aria-label={open ? 'Recolher' : 'Expandir'}
+                  aria-expanded={open}
+                  onClick={() => setCollapsed(old =>
+                    open ? [...old, node.id] : old.filter(id => id !== node.id)
+                  )}
+                >
+                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+              ) : <span className="tree-spacer" />}
+
+              <button
+                className="tree-label"
+                onClick={() => onSelect(node.id)}
+                title={node.title}
+              >
+                <FileText size={15} />
+                <span>{node.title}</span>
+              </button>
+            </div>
+
+            {hasChildren && open && (
+              <Tree
+                nodes={nodes}
+                parent={node.id}
+                selected={selected}
+                onSelect={onSelect}
+                depth={depth + 1}
+                ancestors={[...ancestors, node.id]}
+              />
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function MarkdownContent({ content }: { content: string }) {
+  return (
+    <div className="markdown-content">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        skipHtml
+        components={{
+          img: ({ alt }) => <span>[Imagem: {alt || 'anexo'}]</span>,
+          a: ({ children }) => <span className="markdown-link">{children}</span>,
+        }}
+      >
+        {content || '_Página sem conteúdo._'}
+      </Markdown>
+    </div>
+  )
+}
+
+export default function App() {
+  const [health, setHealth] = useState<Health | null>(null)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [workspace, setWorkspace] = useState('')
+  const [pages, setPages] = useState<PageNode[]>([])
+  const [selected, setSelected] = useState('')
+  const [page, setPage] = useState<Page | null>(null)
+  const [tags, setTags] = useState<PageTag[]>([])
+  const [relations, setRelations] = useState<References>({
+    references: [], backlinks: [],
+  })
+  const [revisions, setRevisions] = useState<Revision[]>([])
+  const [sources, setSources] = useState<Source[]>([])
+  const [revision, setRevision] = useState<Revision | null>(null)
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<SearchResult[]>([])
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [sidebar, setSidebar] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [view, setView] =
+    useState<'pages' | 'projects' | 'conversations'>('pages')
+  const [conversationToOpen, setConversationToOpen] = useState('')
+  const [pageToOpen, setPageToOpen] = useState('')
+  const [managing, setManaging] = useState(false)
+  const [creating, setCreating] =
+    useState<'workspace' | 'page' | null>(null)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    Promise.all([
+      api.health(controller.signal),
+      api.workspaces(controller.signal),
+    ]).then(([h, spaces]) => {
+      setHealth(h)
+      setWorkspaces(spaces)
+      setWorkspace(
+        spaces.find(w => w.name === 'Principal')?.id
+        || spaces[0]?.id || ''
+      )
+      if (!spaces.length) setLoading(false)
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setError('Não foi possível conectar à API.')
+        setLoading(false)
+      }
+    })
+
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!workspace) return
+
+    const controller = new AbortController()
+
+    setPages([])
+    setSelected('')
+    setPage(null)
+    setError('')
+    setLoading(true)
+    setResults([])
+
+    api.pages(workspace, controller.signal).then(nodes => {
+      setPages(nodes)
+
+      const root = nodes
+        .filter(n => n.parent_id === null)
+        .sort((a, b) => a.position - b.position)[0]
+
+      setSelected(root?.id || nodes[0]?.id || '')
+      if (!nodes.length) setLoading(false)
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setError('Não foi possível carregar as páginas.')
+        setLoading(false)
+      }
+    })
+
+    return () => controller.abort()
+  }, [workspace])
+
+  useEffect(() => {
+    if (!selected) return
+
+    const controller = new AbortController()
+
+    setLoading(true)
+    setPage(null)
+    setRevision(null)
+    setError('')
+    setTags([])
+    setRelations({ references: [], backlinks: [] })
+    setRevisions([])
+    setSources([])
+
+    Promise.all([
+      api.page(selected, controller.signal),
+      api.tags(selected, controller.signal),
+      api.references(selected, controller.signal),
+      api.revisions(selected, controller.signal),
+      api.sources(selected, controller.signal),
+    ]).then(([p, t, r, h, s]) => {
+      setPage(p)
+      setTags(t)
+      setRelations(r)
+      setRevisions(h)
+      setSources(s)
+      setLoading(false)
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setError('Não foi possível carregar o conteúdo.')
+        setLoading(false)
+      }
+    })
+
+    return () => controller.abort()
+  }, [selected, refresh])
+
+  useEffect(() => {
+    if (!workspace || !query.trim()) {
+      setResults([])
+      setSearchError('')
+      setSearching(false)
+      return
+    }
+
+    const controller = new AbortController()
+
+    setSearching(true)
+    setSearchError('')
+    setResults([])
+
+    const timer = window.setTimeout(() => {
+      api.search(workspace, query, controller.signal)
+        .then(setResults)
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setSearchError('Pesquisa inválida ou indisponível.')
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false)
+        })
+    }, 350)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [workspace, query])
+
+  function openConversation(id: string) {
+    if (editing) return
+    setConversationToOpen(id)
+    setView('conversations')
+  }
+
+  useEffect(() => {
+    if (pageToOpen && pages.some(n => n.id === pageToOpen)) {
+      setSelected(pageToOpen)
+      setPageToOpen('')
+    }
+  }, [pages, pageToOpen])
+
+  function selectPage(id: string) {
+    if (editing) return
+    setView('pages')
+    setSelected(id)
+    setRevision(null)
+    setSidebar(false)
+  }
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        document.getElementById('global-search')?.focus()
+      }
+    }
+
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
+
+  const workspaceName =
+    workspaces.find(w => w.id === workspace)?.name || 'Workspace'
+
+  const environment = health?.environment.toUpperCase() || 'OFFLINE'
+
+  return (
+    <div className="app-shell">
+
+      {managing && (
+        <ManageDialog
+          workspace={workspace}
+          page={page}
+          tags={tags}
+          relations={relations}
+          revisions={revisions}
+          onClose={() => setManaging(false)}
+          onChanged={async preferred => {
+            const nodes = await api.pages(workspace)
+
+            setPages(nodes)
+            setRevision(null)
+            setQuery('')
+
+            const next =
+              nodes.find(n => n.id === preferred)?.id
+              || nodes.find(n => n.id === selected)?.id
+              || nodes.find(n => n.parent_id === null)?.id
+              || nodes[0]?.id
+              || ''
+
+            if (!next) {
+              setPage(null)
+              setLoading(false)
+              setTags([])
+              setRelations({ references: [], backlinks: [] })
+              setRevisions([])
+              setSources([])
+            }
+
+            if (next === selected && next) {
+              setRefresh(old => old + 1)
+            }
+
+            setSelected(next)
+          }}
+        />
+      )}
+
+      {creating && (
+        <CreateDialog
+          kind={creating}
+          workspace={workspace}
+          workspaceName={workspaceName}
+          parentId={page?.document_id || ''}
+          parentTitle={page?.title || ''}
+          onClose={() => setCreating(null)}
+          onWorkspace={created => {
+            setWorkspaces(old => [...old, created].sort(
+              (a, b) => a.name.localeCompare(b.name, 'pt-BR')
+            ))
+            setQuery('')
+            setWorkspace(created.id)
+          }}
+          onPage={async created => {
+            const nodes = await api.pages(workspace)
+            setPages(nodes)
+            setQuery('')
+            selectPage(created.document_id)
+          }}
+        />
+      )}
+
+      <aside className={`sidebar ${sidebar ? 'sidebar-open' : ''}`}>
+
+        <div className="brand">
+          {!logoFailed && (
+            <img
+              src="/branding/villaz-logo.png"
+              alt="Logo oficial VillaZ"
+              onError={() => setLogoFailed(true)}
+            />
+          )}
+          <div>
+            <strong>VillaZ</strong>
+            <span>KNOWLEDGE</span>
+          </div>
+        </div>
+
+        <div className="hud-divider" />
+
+        <div className="section-label">NAVEGAÇÃO</div>
+
+        <nav className="workspace-list">
+          <button
+            className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
+            disabled={editing}
+            onClick={() => setView('pages')}
+          >
+            <BookOpen size={17} /> Páginas
+          </button>
+
+          <button
+            className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
+            disabled={editing}
+            onClick={() => setView('projects')}
+          >
+            <FolderKanban size={17} /> Projetos
+          </button>
+
+          <button
+            className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
+            disabled={editing}
+            onClick={() => {
+              setConversationToOpen('')
+              setView('conversations')
+            }}
+          >
+            <MessageSquare size={17} /> Conversas
+          </button>
+        </nav>
+
+        <div className="hud-divider" />
+
+        <div className="section-label">
+          <Layers size={15} /> WORKSPACES
+          <button
+            className="section-add"
+            aria-label="Criar workspace"
+            title="Criar workspace"
+            disabled={editing || !health}
+            onClick={() => setCreating('workspace')}
+          >
+            <Plus size={17} />
+          </button>
+        </div>
+
+        <nav className="workspace-list" aria-label="Workspaces">
+          {workspaces.map(w => (
+            <button
+              key={w.id}
+              className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
+              disabled={editing}
+              onClick={() => {
+                setQuery('')
+                setView('pages')
+                setWorkspace(w.id)
+              }}
+            >
+              <Folder size={17} />
+              {w.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="hud-divider" />
+
+        <div className="section-label">
+          <BookOpen size={15} /> PÁGINAS
+          <button
+            className="section-add"
+            aria-label="Criar página"
+            title="Criar página ou subpágina"
+            disabled={editing || !workspace || loading}
+            onClick={() => setCreating('page')}
+          >
+            <Plus size={17} />
+          </button>
+        </div>
+
+        <nav className="tree" aria-label="Árvore de páginas">
+          <Tree
+            key={workspace}
+            nodes={pages}
+            selected={selected}
+            onSelect={selectPage}
+          />
+
+          {!pages.length && !loading && (
+            <p className="muted small">Nenhuma página neste workspace.</p>
+          )}
+        </nav>
+
+        <footer className="sidebar-footer">
+          <div className="system-status">
+            <Activity size={16} />
+            {health ? 'API CONECTADA' : 'API INDISPONÍVEL'}
+          </div>
+          <div className="muted small">LOCAL-FIRST // SQLite {health?.schema_version || '—'}</div>
+          <div className="environment">{environment}</div>
+        </footer>
+      </aside>
+
+      <main className="main-area">
+
+        {view !== 'pages' ? (
+          <Library
+            key={`${view}-${conversationToOpen}`}
+            view={view}
+            initialConversation={conversationToOpen}
+            onOpenConversation={openConversation}
+            onOpenPage={(ws, id) => {
+              setPageToOpen(id)
+              setWorkspace(ws)
+              setView('pages')
+            }}
+          />
+        ) : (
+          <>
+
+        <header className="topbar">
+
+          <button
+            className="mobile-menu"
+            aria-label="Alternar navegação"
+            onClick={() => setSidebar(!sidebar)}
+          >
+            {sidebar ? <X size={20} /> : <Menu size={20} />}
+          </button>
+
+          <div className="search-box">
+            <Search size={19} />
+            <input
+              id="global-search"
+              aria-label="Pesquisar páginas no workspace"
+              placeholder="Pesquisar neste workspace..."
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+            {query ? (
+              <button aria-label="Limpar pesquisa" onClick={() => setQuery('')}>
+                <X size={16} />
+              </button>
+            ) : <kbd>CTRL K</kbd>}
+          </div>
+
+          <button
+            className="hud-button"
+            disabled={!workspace || editing || loading}
+            onClick={() => setManaging(true)}
+          >
+            <Settings2 size={16} />
+            Gerenciar
+          </button>
+
+          <span className={`status-pill ${health ? 'online' : ''}`}>
+            <span className="status-dot" /> {environment}
+          </span>
+
+        </header>
+
+        {query.trim() && (
+          <Panel title="RESULTADOS DA PESQUISA" icon={<Search size={16} />}>
+            {searching && <p className="muted">Pesquisando...</p>}
+            {searchError && <p role="alert">{searchError}</p>}
+            {!searching && !searchError && !results.length && (
+              <p className="muted">Nenhuma página encontrada.</p>
+            )}
+            {results.map(result => (
+              <button
+                className="search-result"
+                key={result.id}
+                onClick={() => {
+                  selectPage(result.id)
+                  setQuery('')
+                }}
+              >
+                <strong>{result.title}</strong>
+                <span>{result.excerpt}</span>
+              </button>
+            ))}
+          </Panel>
+        )}
+
+        {error && (
+          <div className="error-panel" role="alert">
+            <AlertCircle size={20} />
+            {error}
+            <button onClick={() => window.location.reload()}>Tentar novamente</button>
+          </div>
+        )}
+
+        {loading && <div className="loading">CARREGANDO KNOWLEDGE CORE...</div>}
+
+        {!loading && !page && !error && (
+          <Panel title="KNOWLEDGE CORE">
+            <p className="muted">Este workspace não possui páginas ativas.</p>
+          </Panel>
+        )}
+
+        {!loading && page && (
+          <>
+            <section className="page-header">
+              <div className="breadcrumbs">
+                <Folder size={15} />
+                {workspaceName}
+                <ChevronRight size={14} />
+                {page.title}
+              </div>
+
+              <div className="page-title">
+                <div className="page-icon"><FileText size={29} /></div>
+                <div>
+                  <h1>{page.title}</h1>
+                  <span className="muted">KNOWLEDGE NODE // REV {page.revision}</span>
+                </div>
+              </div>
+
+              <div className="tag-list">
+                {tags.map(t => <span className="tag" key={t.id}># {t.name}</span>)}
+              </div>
+
+              <div className="hud-divider" />
+            </section>
+
+            <div className="content-grid">
+              {editing ? (
+                <Editor
+                  key={selected}
+                  page={page}
+                  onSaved={saved => {
+                    setPage(saved)
+                    setEditing(false)
+                    setRefresh(old => old + 1)
+                    setPages(old => old.map(node =>
+                      node.id === selected
+                        ? { ...node, title: saved.title }
+                        : node
+                    ))
+                  }}
+                  onCancel={() => {
+                    setEditing(false)
+                    setRefresh(old => old + 1)
+                  }}
+                />
+              ) : (
+
+              <section className="document-panel hud-panel">
+                <header className="panel-heading">
+                  <BookOpen size={17} />
+                  {revision ? `REVISÃO ${revision.revision}` : 'CONTEÚDO DA PÁGINA'}
+                  {!revision && (
+                    <button
+                      className="text-button hud-button primary"
+                      onClick={() => setEditing(true)}
+                    >
+                      Editar página
+                    </button>
+                  )}
+                  {revision && (
+                    <button className="text-button" onClick={() => setRevision(null)}>
+                      Voltar à atual
+                    </button>
+                  )}
+                </header>
+
+                <MarkdownContent content={revision?.content ?? page.content} />
+
+                <footer className="document-footer">
+                  <ShieldCheck size={15} /> MODO LEITURA
+                </footer>
+              </section>
+              )}
+
+              <aside className="inspector">
+
+                <Panel title="INFORMAÇÕES" icon={<Activity size={16} />}>
+                  <div className="metadata">
+                    <span>Status</span><strong className="success">Ativa</strong>
+                    <span>Revisão</span><strong>{page.revision}</strong>
+                    <span>Workspace</span><strong>{workspaceName}</strong>
+                  </div>
+                </Panel>
+
+                <Panel title="TAGS" icon={<Tag size={16} />}>
+                  <div className="tag-list">
+                    {tags.length
+                      ? tags.map(t => <span className="tag" key={t.id}># {t.name}</span>)
+                      : <span className="muted">Nenhuma tag.</span>}
+                  </div>
+                </Panel>
+
+                <Panel title="REFERÊNCIAS" icon={<Link2 size={16} />}>
+                  {relations.references.length ? relations.references.map(r => (
+                    <button className="linked-item" key={r.id} onClick={() => selectPage(r.id)}>
+                      <FileText size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
+                    </button>
+                  )) : <p className="muted">Nenhuma referência.</p>}
+                </Panel>
+
+                <Panel title="BACKLINKS" icon={<Link2 size={16} />}>
+                  {relations.backlinks.length ? relations.backlinks.map(r => (
+                    <button className="linked-item" key={r.id} onClick={() => selectPage(r.id)}>
+                      <FileText size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
+                    </button>
+                  )) : <p className="muted">Nenhum backlink.</p>}
+                </Panel>
+
+                <Panel title="CONVERSAS DE ORIGEM" icon={<MessageSquare size={16} />}>
+                  {sources.length ? sources.map(s => (
+                    <button
+                      key={s.id}
+                      className="linked-item"
+                      disabled={editing}
+                      onClick={() => openConversation(s.id)}
+                    >
+                      <MessageSquare size={14} />
+                      <span>{s.title || 'Conversa sem título'}</span>
+                      <ArrowUpRight size={13} />
+                    </button>
+                  )) : <p className="muted">Nenhuma conversa vinculada.</p>}
+                </Panel>
+
+                <Panel title="HISTÓRICO" icon={<History size={16} />}>
+                  {[...revisions].reverse().map(r => (
+                    <button
+                      className={`linked-item ${revision?.revision === r.revision ? 'active-revision' : ''}`}
+                      key={r.revision}
+                      disabled={editing}
+                      onClick={() => setRevision(r)}
+                    >
+                      <History size={15} />
+                      <span>Revisão {r.revision}</span>
+                      {r.revision === page.revision && <small>ATUAL</small>}
+                    </button>
+                  ))}
+                </Panel>
+
+              </aside>
+            </div>
+          </>
+        )}
+
+                  </>
+        )}
+
+        <footer className="main-footer">
+          VILLAZ KNOWLEDGE // CYBER HUD
+          <span>API V1 · SCHEMA {health?.schema_version || '—'}</span>
+        </footer>
+
+      </main>
+    </div>
+  )
+}

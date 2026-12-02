@@ -11,6 +11,12 @@ dependencies = []
 
 [project.optional-dependencies]
 web = ["streamlit>=1.44,<2"]
+api = [
+    "fastapi>=0.165,<1",
+    "pydantic>=2.14,<3",
+    "uvicorn>=0.55,<1",
+    "streamlit>=1.44,<2",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
