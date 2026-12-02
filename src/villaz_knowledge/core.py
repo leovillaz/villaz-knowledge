@@ -1,6 +1,7 @@
 """Operações do Knowledge Core sobre os documentos existentes."""
 
 import unicodedata
+import sqlite3
 from contextlib import contextmanager
 from uuid import uuid4
 
@@ -22,11 +23,21 @@ def _write(db):
         raise
 
 
+class DuplicateWorkspace(ValueError):
+    pass
+
+
 def create_workspace(db, name):
     knowledge._required(name, 'Nome')
+    name = unicodedata.normalize('NFC', name.strip())
     identifier, now = str(uuid4()), knowledge._now()
-    with knowledge._atomic(db):
-        db.execute('INSERT INTO workspaces VALUES (?, ?, ?, ?)', (identifier, name, now, now))
+    try:
+        with knowledge._atomic(db):
+            db.execute('INSERT INTO workspaces VALUES (?, ?, ?, ?, ?)', (identifier, name, name.casefold(), now, now))
+    except sqlite3.IntegrityError as exc:
+        if getattr(exc, 'sqlite_errorcode', None) == sqlite3.SQLITE_CONSTRAINT_UNIQUE and 'workspaces.name_key' in str(exc):
+            raise DuplicateWorkspace('Já existe um workspace com esse nome.') from exc
+        raise
     return identifier
 
 

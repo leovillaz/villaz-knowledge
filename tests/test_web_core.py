@@ -18,6 +18,20 @@ except ImportError:
 
 @unittest.skipIf(AppTest is None, 'Streamlit não instalado')
 class TestCoreUI(unittest.TestCase):
+    def test_duplicate_workspace_message_preserves_input(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'synthetic.sqlite3'
+            with closing(open_database(path)):
+                pass
+            with patch.dict(os.environ, {'VILLAZ_DATABASE': str(path)}):
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py')).run()
+                app.sidebar.radio[0].set_value('Páginas').run()
+                next(x for x in app.text_input if x.label == 'Novo workspace').set_value(' PRINCIPAL ')
+                next(x for x in app.button if x.label == 'Criar workspace').click().run()
+                self.assertEqual(app.error[0].value, 'Já existe um workspace com esse nome.')
+                self.assertEqual(next(x for x in app.text_input if x.label == 'Novo workspace').value, ' PRINCIPAL ')
+                self.assertEqual(len(app.exception), 0)
+
     def test_filter_and_navigation_between_references(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'synthetic.sqlite3'

@@ -12,7 +12,9 @@ def _action(function):
     try:
         function()
     except (ValueError, LookupError, sqlite3.Error) as exc:
-        if isinstance(exc, knowledge.RevisionConflict):
+        if isinstance(exc, core.DuplicateWorkspace):
+            st.error('Já existe um workspace com esse nome.')
+        elif isinstance(exc, knowledge.RevisionConflict):
             st.error('Conflito de revisão. Seu texto continua no editor; recarregue antes de salvar.')
         else:
             st.error('Não foi possível concluir a operação. Confira os dados e o estado dos itens.')

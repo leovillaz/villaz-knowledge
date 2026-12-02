@@ -2,6 +2,8 @@
 import sqlite3
 import tempfile
 import unittest
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from villaz_knowledge import core, knowledge
@@ -15,6 +17,40 @@ class CoreDomainTests(unittest.TestCase):
         initialize_database(self.db)
         self.addCleanup(self.db.close)
         self.workspace = core.list_workspaces(self.db)[0][0]
+
+    def test_workspace_name_normalization_and_sqlite_constraint(self):
+        core.create_workspace(self.db, '  Café  ')
+        self.assertIn('Café', [name for _, name in core.list_workspaces(self.db)])
+        for name in ('Café', 'CAFÉ', ' café ', 'Cafe\u0301'):
+            with self.subTest(name=name), self.assertRaises(core.DuplicateWorkspace):
+                core.create_workspace(self.db, name)
+        for name in ('', '  \t'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                core.create_workspace(self.db, name)
+        core.create_workspace(self.db, 'Cafeteria')
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO workspaces VALUES ('other', 'Outro', 'café', 'now', 'now')")
+
+    def test_concurrent_workspace_creation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'synthetic.sqlite3'
+            with sqlite3.connect(path) as db:
+                initialize_database(db)
+            barrier = threading.Barrier(2)
+            def create(name):
+                with sqlite3.connect(path, timeout=5) as db:
+                    db.execute('PRAGMA foreign_keys=ON')
+                    barrier.wait(timeout=5)
+                    try:
+                        core.create_workspace(db, name)
+                        return 'created'
+                    except core.DuplicateWorkspace:
+                        return 'duplicate'
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(create, ('Café', ' CAFE\u0301 ')))
+            self.assertCountEqual(results, ['created', 'duplicate'])
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM workspaces WHERE name_key='café'").fetchone()[0], 1)
 
     def test_tree_order_and_cycle_rejection(self):
         root = core.create_page(self.db, self.workspace, 'Raiz')

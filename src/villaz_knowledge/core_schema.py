@@ -9,6 +9,7 @@ from uuid import uuid4
 CORE_SCHEMA = (
     """CREATE TABLE workspaces (
         id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+        name_key TEXT NOT NULL UNIQUE CHECK(length(name_key) > 0),
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )""",
     """CREATE TABLE pages (
@@ -149,8 +150,8 @@ def create_default_workspace(connection: sqlite3.Connection) -> str:
         raise ValueError('É necessária uma transação ativa.')
     now = datetime.now(timezone.utc).isoformat(timespec='microseconds')
     identifier = str(uuid4())
-    connection.execute('INSERT INTO workspaces VALUES (?, ?, ?, ?)',
-                       (identifier, 'Principal', now, now))
+    connection.execute('INSERT INTO workspaces VALUES (?, ?, ?, ?, ?)',
+                       (identifier, 'Principal', 'principal', now, now))
     return identifier
 
 
