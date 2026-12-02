@@ -9,6 +9,7 @@ User=villaz
 Group=villaz
 WorkingDirectory=/opt/villaz-knowledge
 Environment=VILLAZ_DATABASE=/var/lib/villaz-knowledge/villaz.sqlite3
+Environment=VILLAZ_ENV=prd
 Environment=PYTHONPATH=/opt/villaz-knowledge/src
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/villaz-knowledge/.venv/bin/streamlit run /opt/villaz-knowledge/app.py --server.address=127.0.0.1 --server.port=8503 --server.headless=true --browser.gatherUsageStats=false

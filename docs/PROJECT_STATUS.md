@@ -1,5 +1,15 @@
 # Estado do projeto
 
-Projeto em estágio inicial. Existem importação de conversas ChatGPT, pesquisa FTS5, projetos e documentos Markdown com revisões, lixeira e recuperação, associação manual muitos-para-muitos entre conversas e projetos, interface Streamlit e esquema SQLite v3.
+A Fase 1.5 inclui SQLite v3, associação de conversas a projetos e releases isoladas; a automação simplificada de release foi preparada para uso futuro. A produção informada opera em release independente; DEV e STG são ambientes separados e sob demanda. STG é reservado para mudanças críticas e migrações. A Fase 2 — Knowledge Core permanece para especificação futura.
 
-O projeto é distribuído sob a [licença MIT](../LICENSE). Esta funcionalidade está pronta na branch de desenvolvimento, mas ainda não foi publicada na produção. O workflow de testes ainda precisa ser validado no GitHub; o script Windows parametrizado ainda precisa de validação no Windows. A aplicação não implementa API/MCP nem módulo de decisões. Próximos recursos estão no [roadmap](ROADMAP.md).
+Pendências operacionais sem evidência de conclusão:
+
+- Recuperar e validar o primeiro backup específico da produção v3.
+- Revisar a rotina Windows de cópia externa para incluir backups v3.
+- Proteger criptograficamente snapshots locais e a unidade de recuperação.
+- Investigar o erro conhecido de GPG/keyboxd no Windows.
+- Comprovar a validação funcional cruzada dos registros sintéticos DEV e STG.
+
+O workflow GitHub e o script Windows ainda requerem validação nos respectivos ambientes. A aplicação não implementa API/MCP nem módulo de decisões. Veja [roadmap](ROADMAP.md).
+
+A base inclui importação ChatGPT, pesquisa FTS5, projetos e documentos Markdown com revisões, lixeira e recuperação, interface Streamlit e associação manual muitos-para-muitos de conversas a projetos. O projeto é distribuído sob a [licença MIT](../LICENSE).

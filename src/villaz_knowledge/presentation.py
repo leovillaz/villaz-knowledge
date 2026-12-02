@@ -6,6 +6,15 @@ import re
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)$")
 
 
+def environment_label(value: str | None) -> tuple[str, str]:
+    """Retorna somente rótulos e cores conhecidos, inclusive para valores inválidos."""
+    return {
+        "prd": ("PRD — Production", "green"),
+        "stg": ("STG — Staging", "orange"),
+        "dev": ("DEV — Development", "blue"),
+    }.get(value or "", ("Ambiente não identificado", "gray"))
+
+
 def _escape_images_outside_inline_code(line: str) -> str:
     parts = []
     cursor = 0

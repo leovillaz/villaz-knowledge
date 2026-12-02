@@ -8,7 +8,7 @@ from pathlib import Path
 import streamlit as st
 
 from villaz_knowledge.queries import InvalidSearch, conversation_paths, open_readonly, search_messages
-from villaz_knowledge.presentation import safe_markdown
+from villaz_knowledge.presentation import environment_label, safe_markdown
 from villaz_knowledge.web_knowledge import (conversation_projects_panel, documents_page,
                                              open_domain_database, projects_page)
 
@@ -41,7 +41,8 @@ with st.sidebar:
     st.text("Conversas")
     st.text("Decisões")
     st.divider()
-    st.caption("● Ambiente local")
+    label, color = environment_label(os.environ.get("VILLAZ_ENV"))
+    st.badge(label, color=color)
 
 database = os.environ.get("VILLAZ_DATABASE")
 if not database:
