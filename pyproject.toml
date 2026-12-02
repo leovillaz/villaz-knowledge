@@ -18,5 +18,7 @@ api = [
     "argon2-cffi>=25.1,<26",
 ]
 
+test = ["httpx2>=2,<3"]
+
 [tool.setuptools.packages.find]
 where = ["src"]

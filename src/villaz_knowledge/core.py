@@ -93,10 +93,10 @@ def create_page(db, workspace, title, content='', *, parent=None, project_id=Non
         siblings = _siblings(db, workspace, parent, document['id'])
         db.execute('UPDATE pages SET workspace_id=?, parent_id=?, position=?, updated_at=? WHERE document_id=?',
                    (workspace, parent, len(siblings), knowledge._now(), document['id']))
-    return get_page(db, document['id'])
+        return get_page(db, document['id'])
 
 
-def move_page(db, identifier, parent, position):
+def move_page(db, identifier, parent, position, *, expected_location=None):
     if type(position) is not int or position < 0:
         raise ValueError('Posição inválida.')
     with _write(db):
@@ -104,6 +104,8 @@ def move_page(db, identifier, parent, position):
         if page['status'] != 'active':
             raise ValueError('Página na lixeira.')
         workspace, old_parent = page['workspace_id'], page['parent_id']
+        if expected_location is not None and expected_location != (old_parent, page['position']):
+            raise knowledge.RevisionConflict('Localização da página divergente.')
         _validate_parent(db, workspace, identifier, parent)
         target = _siblings(db, workspace, parent, identifier)
         if position > len(target):
@@ -114,7 +116,7 @@ def move_page(db, identifier, parent, position):
             _positions(db, _siblings(db, workspace, old_parent, identifier))
         target.insert(position, identifier)
         _positions(db, target)
-    return get_page(db, identifier)
+        return get_page(db, identifier)
 
 
 def create_tag(db, workspace, name):
@@ -122,16 +124,21 @@ def create_tag(db, workspace, name):
     name = unicodedata.normalize('NFC', name.strip())
     identifier = str(uuid4())
     with knowledge._atomic(db):
+        knowledge._reserve_write(db)
+        if db.execute('SELECT 1 FROM workspaces WHERE id=?', (workspace,)).fetchone() is None:
+            raise LookupError('Workspace não encontrado.')
         db.execute('INSERT INTO tags VALUES (?, ?, ?, ?)', (identifier, workspace, name, name.casefold()))
     return identifier
 
 
 def link_tag(db, page_id, tag_id):
     with knowledge._atomic(db):
-        db.execute('UPDATE documents SET revision=revision WHERE 0')
+        knowledge._reserve_write(db)
         page = get_page(db, page_id)
         if page['status'] != 'active':
             raise ValueError('Página na lixeira.')
+        if db.execute('SELECT 1 FROM tags WHERE id=?', (tag_id,)).fetchone() is None:
+            raise LookupError('Tag não encontrada.')
         db.execute('INSERT INTO page_tags VALUES (?, ?, ?)', (page['workspace_id'], page_id, tag_id))
 
 
@@ -143,7 +150,7 @@ def unlink_tag(db, page_id, tag_id):
 
 def link_reference(db, source, target):
     with knowledge._atomic(db):
-        db.execute('UPDATE documents SET revision=revision WHERE 0')
+        knowledge._reserve_write(db)
         page = get_page(db, source)
         destination = get_page(db, target)
         if page['status'] != 'active' or destination['status'] != 'active':
@@ -167,9 +174,11 @@ def references(db, identifier, *, backlinks=False):
 
 def link_conversation(db, page, conversation):
     with knowledge._atomic(db):
-        db.execute('UPDATE documents SET revision=revision WHERE 0')
+        knowledge._reserve_write(db)
         if get_page(db, page)['status'] != 'active':
             raise ValueError('Página na lixeira.')
+        if db.execute('SELECT 1 FROM conversations WHERE id=?', (conversation,)).fetchone() is None:
+            raise LookupError('Conversa não encontrada.')
         db.execute('INSERT INTO page_conversations VALUES (?, ?, ?)', (page, conversation, knowledge._now()))
 
 
@@ -194,7 +203,7 @@ def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET):
                        (destination, len(target), knowledge._now(), identifier))
             _positions(db, _siblings(db, page['workspace_id'], old_parent, identifier))
         knowledge.set_document_status(db, identifier, expected_revision, 'active')
-    return get_page(db, identifier)
+        return get_page(db, identifier)
 
 
 def list_tags(db, workspace, page=None):

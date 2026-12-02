@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { request } from './api'
 import type { Page } from './api'
 
@@ -33,6 +33,8 @@ export default function PageSources({
   const [conversation, setConversation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [completed, setCompleted] = useState(false)
+  const pending = useRef(false)
   const [offset, setOffset] = useState(0)
   const [total, setTotal] = useState(0)
 
@@ -63,14 +65,21 @@ export default function PageSources({
   }, [path, offset])
 
   async function run(operation: () => Promise<unknown>) {
-    if (busy) return
+    if (pending.current || completed) return
+
+    pending.current = true
 
     setBusy(true)
     setError('')
 
     try {
       await operation()
-      await onChanged()
+      setCompleted(true)
+      try {
+        await onChanged()
+      } catch {
+        setError('O vínculo foi alterado. Reabra o gerenciamento para atualizar a tela.')
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -78,6 +87,7 @@ export default function PageSources({
           : 'Não foi possível alterar o vínculo.'
       )
     } finally {
+      pending.current = false
       setBusy(false)
     }
   }
@@ -90,7 +100,7 @@ export default function PageSources({
         className="manage-select"
         aria-label="Projeto associado"
         value={project}
-        disabled={busy}
+        disabled={busy || completed}
         onChange={e => setProject(e.target.value)}
       >
         <option value="">Sem projeto</option>
@@ -108,7 +118,7 @@ export default function PageSources({
       <button
         className="hud-button primary"
         disabled={
-          busy || project === (page.project_id || '')
+          busy || completed || project === (page.project_id || '')
         }
         onClick={() => void run(() => request(
           `${path}/project`,
@@ -129,7 +139,7 @@ export default function PageSources({
           <span>{c.title || 'Sem título'}</span>
           <button
             className="hud-button"
-            disabled={busy}
+            disabled={busy || completed}
             onClick={() => void run(() => request(
               `${path}/conversations/${enc(c.id)}`,
               'DELETE',
@@ -144,7 +154,7 @@ export default function PageSources({
         className="manage-select"
         aria-label="Conversa para vincular"
         value={conversation}
-        disabled={busy}
+        disabled={busy || completed}
         onChange={e => setConversation(e.target.value)}
       >
         <option value="">Selecionar conversa</option>
@@ -161,7 +171,7 @@ export default function PageSources({
       <div className="editor-controls">
         <button
           className="hud-button"
-          disabled={busy || offset === 0}
+          disabled={busy || completed || offset === 0}
           onClick={() => {
             setConversation('')
             setOffset(old => Math.max(0, old - 50))
@@ -172,7 +182,7 @@ export default function PageSources({
 
         <button
           className="hud-button"
-          disabled={busy || offset + 50 >= total}
+          disabled={busy || completed || offset + 50 >= total}
           onClick={() => {
             setConversation('')
             setOffset(old => old + 50)
@@ -184,7 +194,7 @@ export default function PageSources({
 
       <button
         className="hud-button primary"
-        disabled={busy || !conversation}
+        disabled={busy || completed || !conversation}
         onClick={() => void run(() => request(
           `${path}/conversations/${enc(conversation)}`,
           'POST',

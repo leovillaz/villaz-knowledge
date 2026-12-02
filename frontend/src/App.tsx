@@ -185,6 +185,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     const controller = new AbortController()
 
     api.workspaces(controller.signal).then(spaces => {
+      if (controller.signal.aborted) return
       setWorkspaces(spaces)
       setWorkspace(current => current
         || spaces.find(w => w.name === 'Principal')?.id
@@ -203,24 +204,27 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
   useEffect(() => {
     if (!workspace) return
-
-    const controller = new AbortController()
-
     setPages([])
     setSelected('')
     setPage(null)
     setError('')
     setLoading(true)
     setResults([])
+  }, [workspace])
+
+  useEffect(() => {
+    if (!active || !workspace) return
+    const controller = new AbortController()
 
     api.pages(workspace, controller.signal).then(nodes => {
+      if (controller.signal.aborted) return
       setPages(nodes)
 
       const root = nodes
         .filter(n => n.parent_id === null)
         .sort((a, b) => a.position - b.position)[0]
 
-      setSelected(root?.id || nodes[0]?.id || '')
+      setSelected(current => current || root?.id || nodes[0]?.id || '')
       if (!nodes.length) setLoading(false)
     }).catch(err => {
       if (!controller.signal.aborted) {
@@ -230,21 +234,23 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     })
 
     return () => controller.abort()
-  }, [workspace])
+  }, [active, workspace])
 
   useEffect(() => {
-    if (!selected) return
+    if (!active || !selected || editing) return
 
     const controller = new AbortController()
 
-    setLoading(true)
-    setPage(null)
-    setRevision(null)
     setError('')
-    setTags([])
-    setRelations({ references: [], backlinks: [] })
-    setRevisions([])
-    setSources([])
+    if (page?.document_id !== selected) {
+      setLoading(true)
+      setPage(null)
+      setRevision(null)
+      setTags([])
+      setRelations({ references: [], backlinks: [] })
+      setRevisions([])
+      setSources([])
+    }
 
     Promise.all([
       api.page(selected, controller.signal),
@@ -253,6 +259,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
       api.revisions(selected, controller.signal),
       api.sources(selected, controller.signal),
     ]).then(([p, t, r, h, s]) => {
+      if (controller.signal.aborted) return
       setPage(p)
       setTags(t)
       setRelations(r)
@@ -261,13 +268,13 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
       setLoading(false)
     }).catch(err => {
       if (!controller.signal.aborted) {
-        setError(loadError(err, 'Não foi possível carregar o conteúdo.'))
+        setError(loadError(err, 'Não foi possível atualizar os dados da página.'))
         setLoading(false)
       }
     })
 
     return () => controller.abort()
-  }, [selected, refresh])
+  }, [active, selected, editing, refresh])
 
   useEffect(() => {
     if (!active) return
@@ -286,7 +293,9 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
     const timer = window.setTimeout(() => {
       api.search(workspace, query, controller.signal)
-        .then(setResults)
+        .then(value => {
+          if (!controller.signal.aborted) setResults(value)
+        })
         .catch(err => {
           if (!controller.signal.aborted) {
             setSearchError(loadError(err, 'Pesquisa inválida ou indisponível.'))
@@ -319,6 +328,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   function selectPage(id: string) {
     if (editing) return
     setView('pages')
+    if (selected !== id) setLoading(true)
     setSelected(id)
     setRevision(null)
     setSidebar(false)
@@ -628,7 +638,10 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           <div className="error-panel" role="alert">
             <AlertCircle size={20} />
             {error}
-            <button onClick={() => window.location.reload()}>Tentar novamente</button>
+            <button onClick={() => {
+              if (selected) setRefresh(old => old + 1)
+              else window.location.reload()
+            }}>Tentar novamente</button>
           </div>
         )}
 
@@ -640,7 +653,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           </Panel>
         )}
 
-        {!loading && page && (
+        {!loading && page?.document_id === selected && (
           <>
             <section className="page-header">
               <div className="breadcrumbs">
@@ -673,7 +686,6 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                   onSaved={saved => {
                     setPage(saved)
                     setEditing(false)
-                    setRefresh(old => old + 1)
                     setPages(old => old.map(node =>
                       node.id === selected
                         ? { ...node, title: saved.title }
@@ -682,7 +694,6 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                   }}
                   onCancel={() => {
                     setEditing(false)
-                    setRefresh(old => old + 1)
                   }}
                 />
               ) : (

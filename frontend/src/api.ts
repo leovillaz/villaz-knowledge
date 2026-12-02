@@ -93,14 +93,20 @@ export async function request<T>(
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   if (method !== 'GET' && csrfToken) headers.set('X-VillaZ-CSRF', csrfToken)
 
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    signal,
-    headers,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  let response: Response
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method,
+      signal,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new Error('Falha de conexão com a API.')
+  }
 
   if (response.ok && response.status === 204) return undefined as T
   const data = await response.json().catch(() => null)
@@ -108,7 +114,7 @@ export async function request<T>(
   if (!response.ok) {
     const sessionLost = response.status === 401
       || (response.status === 403 && response.headers.get('X-VillaZ-Auth-Error') === 'csrf')
-    if (sessionLost && csrfToken && version === sessionVersion && path !== '/auth/login') {
+    if (sessionLost && csrfToken && version === sessionVersion && !signal?.aborted && path !== '/auth/login') {
       setSession(null)
       onSessionLost?.()
     }
@@ -116,6 +122,7 @@ export async function request<T>(
       ? data.detail
       : `Erro HTTP ${response.status}`)
   }
+  if (data === null) throw new Error('Resposta inválida da API.')
   return data as T
 }
 

@@ -20,7 +20,7 @@ export default function CreateDialog(props: Props) {
     useState<'root' | 'child'>('root')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [created, setCreated] = useState(false)
+  const [created, setCreated] = useState<Page | null>(null)
 
   const dialog = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
@@ -37,7 +37,7 @@ export default function CreateDialog(props: Props) {
   const isWorkspace = props.kind === 'workspace'
 
   async function create() {
-    if (pending.current || created || !name.trim()) return
+    if (pending.current || (!created && !name.trim())) return
 
     pending.current = true
     setBusy(true)
@@ -59,14 +59,12 @@ export default function CreateDialog(props: Props) {
         }
 
     try {
-      const data = await request<Workspace | Page>(endpoint, 'POST', body)
-
-      setCreated(true)
-
       if (isWorkspace) {
-        props.onWorkspace(data as Workspace)
+        props.onWorkspace(await request<Workspace>(endpoint, 'POST', body))
       } else {
-        await props.onPage(data as Page)
+        const page = created ?? await request<Page>(endpoint, 'POST', body)
+        setCreated(page)
+        await props.onPage(page)
       }
 
       props.onClose()
@@ -133,7 +131,7 @@ export default function CreateDialog(props: Props) {
             className="editor-input"
             autoFocus
             required
-            disabled={busy || created}
+            disabled={busy || created !== null}
             value={name}
             maxLength={isWorkspace ? 200 : 300}
             onChange={e => setName(e.target.value)}
@@ -148,7 +146,7 @@ export default function CreateDialog(props: Props) {
                   type="radio"
                   name="location"
                   checked={location === 'root'}
-                  disabled={busy || created}
+                  disabled={busy || created !== null}
                   onChange={() => setLocation('root')}
                 />
                 Página raiz
@@ -159,7 +157,7 @@ export default function CreateDialog(props: Props) {
                   type="radio"
                   name="location"
                   checked={location === 'child'}
-                  disabled={!props.parentId || busy || created}
+                  disabled={!props.parentId || busy || created !== null}
                   onChange={() => setLocation('child')}
                 />
                 Subpágina da página selecionada
@@ -178,8 +176,7 @@ export default function CreateDialog(props: Props) {
               {error}
               {created && (
                 <p>
-                  O registro foi criado. Feche esta janela
-                  e atualize a aplicação para consultá-lo.
+                  A página foi criada. Atualize a lista para consultá-la.
                 </p>
               )}
             </div>
@@ -198,13 +195,15 @@ export default function CreateDialog(props: Props) {
             <button
               type="submit"
               className="hud-button primary"
-              disabled={busy || created || !name.trim()}
+              disabled={busy || !name.trim()}
             >
               {busy
-                ? 'Criando...'
-                : isWorkspace
-                  ? 'Criar workspace'
-                  : 'Criar página'}
+                ? 'Processando...'
+                : created
+                  ? 'Atualizar lista'
+                  : isWorkspace
+                    ? 'Criar workspace'
+                    : 'Criar página'}
             </button>
           </footer>
         </div>

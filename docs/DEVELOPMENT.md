@@ -1,9 +1,11 @@
 # Desenvolvimento
 
-Use o ambiente descrito em [Instalação](INSTALLATION.md). Na raiz do projeto, execute:
+Use o ambiente descrito em [Instalação](INSTALLATION.md). Na raiz do projeto, valide Python e o frontend com os extras `api,web,test` e o lock npm instalados.
 
 ```bash
 .venv/bin/python -m unittest discover -s tests
+.venv/bin/python -m pip check
+(cd frontend && npm test && npm run build)
 git diff --check
 ```
 

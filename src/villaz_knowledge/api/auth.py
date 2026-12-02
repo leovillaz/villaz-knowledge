@@ -15,6 +15,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 
+from villaz_knowledge.api.http import database_unavailable
 from villaz_knowledge.auth import (
     MAX_PASSWORD, PASSWORD_HASHER, administrator_hash, authentication_database,
 )
@@ -25,7 +26,6 @@ IDLE_SECONDS = 30 * 60
 LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW = 5 * 60
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-LOGIN_PATH = "/api/v1/auth/login"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 router = APIRouter(prefix="/api/v1/auth")
 
@@ -93,9 +93,17 @@ def require_transport(request: Request):
 
     if (request.scope["scheme"] != url.scheme
             or request.headers.getlist("host") != [url.netloc]
-            or (not secure and (not request.client or not is_loopback(request.client.host)))):
+            or (not secure and (
+                not request.client or not is_loopback(request.client.host)
+                or any(header in request.headers for header in (
+                    "forwarded", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host",
+                ))
+            ))):
         raise HTTPException(403, "Transporte não autorizado.")
-    return Transport(origin, secure, environment)
+    transport = Transport(origin, secure, environment)
+    if "origin" in request.headers:
+        require_origin(request, transport)
+    return transport
 
 
 def require_origin(request, transport):
@@ -108,8 +116,8 @@ def database():
     try:
         with authentication_database() as db:
             yield db
-    except (KeyError, OSError, RuntimeError, ValueError, sqlite3.Error):
-        raise unavailable() from None
+    except (KeyError, OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+        raise database_unavailable(exc, "Autenticação indisponível.") from None
 
 
 def session_token(request, transport):

@@ -84,6 +84,19 @@ def open_domain_database(path):
         fts_tables = {"pages_search_content", "pages_search_docsize", "pages_search_data", "pages_search_idx"}
         fts_triggers = {"pages_search_page_insert", "pages_search_page_delete",
                         "pages_search_page_update", "pages_search_document_update"}
+        schema_changes = {
+            sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_ALTER_TABLE,
+            sqlite3.SQLITE_CREATE_INDEX, sqlite3.SQLITE_CREATE_TABLE, sqlite3.SQLITE_CREATE_TRIGGER,
+            sqlite3.SQLITE_CREATE_VIEW, sqlite3.SQLITE_CREATE_VTABLE,
+            sqlite3.SQLITE_CREATE_TEMP_INDEX, sqlite3.SQLITE_CREATE_TEMP_TABLE,
+            sqlite3.SQLITE_CREATE_TEMP_TRIGGER, sqlite3.SQLITE_CREATE_TEMP_VIEW,
+            sqlite3.SQLITE_DROP_INDEX, sqlite3.SQLITE_DROP_TABLE, sqlite3.SQLITE_DROP_TRIGGER,
+            sqlite3.SQLITE_DROP_VIEW, sqlite3.SQLITE_DROP_VTABLE,
+            sqlite3.SQLITE_DROP_TEMP_INDEX, sqlite3.SQLITE_DROP_TEMP_TABLE,
+            sqlite3.SQLITE_DROP_TEMP_TRIGGER, sqlite3.SQLITE_DROP_TEMP_VIEW,
+            sqlite3.SQLITE_ANALYZE, sqlite3.SQLITE_REINDEX,
+        }
+
         def authorizer(action, arg1, arg2, database, trigger):
             if action == sqlite3.SQLITE_PRAGMA:
                 ok = arg2 is None and arg1.lower() in {"foreign_keys", "data_version"}
@@ -95,10 +108,7 @@ def open_domain_database(path):
                 if arg1 in fts_tables:
                     return sqlite3.SQLITE_OK if db._fts_internal or db._fts_maintenance else sqlite3.SQLITE_DENY
                 return sqlite3.SQLITE_OK if arg1 in allowed else sqlite3.SQLITE_DENY
-            if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_ALTER_TABLE,
-                          sqlite3.SQLITE_DROP_TABLE, sqlite3.SQLITE_DROP_TRIGGER,
-                          sqlite3.SQLITE_CREATE_TABLE, sqlite3.SQLITE_CREATE_TRIGGER,
-                          sqlite3.SQLITE_CREATE_INDEX, sqlite3.SQLITE_DROP_INDEX):
+            if action in schema_changes:
                 return sqlite3.SQLITE_DENY
             return sqlite3.SQLITE_OK
         db.set_authorizer(authorizer)

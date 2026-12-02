@@ -74,10 +74,10 @@ Antes de atualizar, faça backup recuperável, leia as alterações e teste a no
 
 ## API autenticada e frontend React
 
-Instale as dependências da API no ambiente virtual. Para executar a suíte completa, instale ambos os extras.
+Instale as dependências da API no ambiente virtual. O extra `test` inclui o cliente usado na suíte REST e pode ser omitido na execução da aplicação.
 
 ```bash
-.venv/bin/python -m pip install -r deploy/requirements-api-lock.txt -e '.[api,web]'
+.venv/bin/python -m pip install -r deploy/requirements-api-lock.txt -e '.[api,web,test]'
 (cd frontend && npm ci)
 ```
 
@@ -99,7 +99,7 @@ O provisionamento pede e confirma uma senha de 12 a 1024 caracteres em um termin
 Em terminais com o ambiente DEV configurado, inicie a API e o frontend:
 
 ```bash
-.venv/bin/python -m uvicorn villaz_knowledge.api.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
+.venv/bin/python -m uvicorn villaz_knowledge.api.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 (cd frontend && npm run dev)
 ```
 

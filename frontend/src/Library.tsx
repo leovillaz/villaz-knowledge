@@ -1,5 +1,5 @@
 import {
-  useEffect, useState,
+  useEffect, useRef, useState,
   type FormEvent, type ReactNode,
 } from 'react'
 
@@ -115,6 +115,7 @@ export default function Library(props: Props) {
   const [linkId, setLinkId] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
@@ -201,7 +202,9 @@ export default function Library(props: Props) {
   }, [props.active, conversationId, refresh])
 
   async function run(operation: () => Promise<unknown>) {
-    if (busy) return
+    if (pending.current) return
+
+    pending.current = true
 
     setBusy(true)
     setError('')
@@ -216,6 +219,7 @@ export default function Library(props: Props) {
           : 'Não foi possível concluir a operação.'
       )
     } finally {
+      pending.current = false
       setBusy(false)
     }
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import App from './App'
 import { api, ApiError, observeSessionLoss, setSession, type Session } from './api'
@@ -13,6 +13,7 @@ export default function Authentication() {
   const [checking, setChecking] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const pending = useRef(false)
 
   function open(current: Session) {
     setSession(current)
@@ -44,11 +45,12 @@ export default function Authentication() {
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (pending.current) return
     const form = event.currentTarget
     const password = new FormData(form).get('password')
     if (typeof password !== 'string' || !password) return
     form.reset()
+    pending.current = true
     setBusy(true)
     setError('')
     try {
@@ -56,12 +58,14 @@ export default function Authentication() {
     } catch (err) {
       setError(message(err))
     } finally {
+      pending.current = false
       setBusy(false)
     }
   }
 
   async function logout() {
-    if (busy) return
+    if (pending.current) return
+    pending.current = true
     setBusy(true)
     setError('')
     try {
@@ -72,6 +76,7 @@ export default function Authentication() {
         return
       }
     } finally {
+      pending.current = false
       setBusy(false)
     }
     setSession(null)

@@ -7,12 +7,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from villaz_knowledge import core, knowledge
-from villaz_knowledge.api.auth import LOGIN_PATH, require_session, require_transport
+from villaz_knowledge.api.auth import require_session, require_transport
+from villaz_knowledge.api.http import LOGIN_PATH, HttpProtection, database_unavailable
 from villaz_knowledge.api.auth import router as auth_router
 from villaz_knowledge.api.library import router as library_router
 from villaz_knowledge.api.manage import router as manage_router
@@ -39,11 +39,8 @@ def database():
             uri=True,
             timeout=5,
         )
-    except (OSError, RuntimeError, sqlite3.Error):
-        raise HTTPException(
-            status_code=503,
-            detail="Banco de dados indisponível.",
-        ) from None
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        raise database_unavailable(exc, "Banco de dados indisponível.") from None
 
     try:
         connection.execute("PRAGMA foreign_keys=ON")
@@ -59,8 +56,11 @@ def database():
                 detail="Versão de banco incompatível.",
             )
 
+        connection.execute("BEGIN")
         yield connection
 
+    except sqlite3.Error as exc:
+        raise database_unavailable(exc, "Banco de dados indisponível.") from None
     finally:
         connection.close()
 
@@ -103,21 +103,18 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
+    redirect_slashes=False,
 )
 
 
-@app.middleware("http")
-async def prevent_cache(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
-    return response
+app.add_middleware(HttpProtection)
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_error(request: Request, exc: RequestValidationError):
-    if request.scope["path"] == LOGIN_PATH:
-        return JSONResponse({"detail": "Dados de login inválidos."}, status_code=422)
-    return await request_validation_exception_handler(request, exc)
+async def validation_error(request: Request, _exc: RequestValidationError):
+    detail = ("Dados de login inválidos." if request.scope["path"] == LOGIN_PATH
+              else "Dados da requisição inválidos.")
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 @app.get("/api/v1/health", dependencies=[Depends(require_transport)])

@@ -1,0 +1,413 @@
+"""Integração REST com autenticação e bancos SQLite temporários."""
+
+import os
+import sqlite3
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from importlib.util import find_spec
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
+
+if not all(find_spec(name) for name in ("fastapi", "argon2", "uvicorn", "httpx2")):
+    raise unittest.SkipTest("Instale os extras api e test para executar os testes REST.")
+
+from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+from test_api_auth import ORIGIN, PASSWORD
+from villaz_knowledge.api import write
+from villaz_knowledge.api.http import DEFAULT_BODY_LIMIT, LOGIN_BODY_LIMIT
+from villaz_knowledge.api.main import app
+from villaz_knowledge.auth import provision
+from villaz_knowledge.domain_database import open_domain_database
+from villaz_knowledge.storage import open_database
+
+
+class ApiRestTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = root / "knowledge.sqlite3"
+        auth_path = root / "auth.sqlite3"
+        with closing(open_database(self.path)) as db, db:
+            self.workspace, = db.execute("SELECT id FROM workspaces").fetchone()
+            db.executemany(
+                "INSERT INTO conversations VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    ("older", "Anterior", 1, 2, None, "{}"),
+                    ("sample", "Conversa sintética", 3, 4, "branch", '{"fixture":true}'),
+                ],
+            )
+            db.executemany(
+                "INSERT INTO message_nodes VALUES ('sample', ?, ?, ?, ?, 'text', ?)",
+                [
+                    ("root", None, 0, "user", "Pergunta sintética"),
+                    ("first", "root", 0, "assistant", "Primeira resposta"),
+                    ("branch", "root", 1, "assistant", "Ramo alternativo"),
+                ],
+            )
+
+        provision(auth_path, PASSWORD)
+        self.enterContext(patch.dict(os.environ, {
+            "VILLAZ_ENV": "dev",
+            "VILLAZ_DATABASE": str(self.path),
+            "VILLAZ_AUTH_DATABASE": str(auth_path),
+            "VILLAZ_AUTH_ORIGIN": ORIGIN,
+            "VILLAZ_AUTH_ALLOW_HTTP": "1",
+        }))
+        self.enterContext(patch.object(write, "DEV_ROOT", root))
+        self.client = self.enterContext(self.new_client())
+        login = self.call("POST", "/auth/login", 200, json={"password": PASSWORD})
+        self.client.headers["X-VillaZ-CSRF"] = login["csrf_token"]
+
+    def new_client(self):
+        return TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 12345),
+                          headers={"Origin": ORIGIN}, follow_redirects=False)
+
+    def call(self, method, path, status=200, **kwargs):
+        response = self.client.request(method, "/api/v1" + path, **kwargs)
+        self.assertEqual(response.status_code, status, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        return response.json()
+
+    def page(self, title="Página sintética", parent=None, workspace=None, content=""):
+        return self.call("POST", f"/workspaces/{workspace or self.workspace}/pages", 201,
+                         json={"title": title, "parent_id": parent, "content": content})["document_id"]
+
+    def project(self):
+        return self.call("POST", "/projects", 201, json={"name": "Projeto sintético"})["id"]
+
+    def race(self, *operations):
+        barrier = Barrier(len(operations))
+
+        def run(operation):
+            method, path, body = operation
+            with self.new_client() as client:
+                client.cookies.update(self.client.cookies)
+                client.headers["X-VillaZ-CSRF"] = self.client.headers["X-VillaZ-CSRF"]
+                barrier.wait(timeout=10)
+                return client.request(method, "/api/v1" + path, json=body)
+
+        with ThreadPoolExecutor(max_workers=len(operations)) as pool:
+            return list(pool.map(run, operations))
+
+    def assert_statuses(self, responses, *statuses):
+        self.assertCountEqual([response.status_code for response in responses], statuses,
+                              [response.text for response in responses])
+
+    def test_workspaces_normalize_validate_and_create_concurrently(self):
+        self.assertIn(self.workspace, [row["id"] for row in self.call("GET", "/workspaces")])
+        self.call("POST", "/workspaces", 422, json={"name": "   "})
+        self.call("POST", "/workspaces", 422, json={"name": "X" * 201})
+        responses = self.race(
+            ("POST", "/workspaces", {"name": " Cafe\u0301 "}),
+            ("POST", "/workspaces", {"name": "CAFÉ"}),
+        )
+        self.assert_statuses(responses, 201, 409)
+        winner = next(response.json() for response in responses if response.status_code == 201)
+        self.assertEqual(winner["name"].casefold(), "café")
+        self.assertIn(winner, self.call("GET", "/workspaces"))
+
+    def test_create_read_edit_search_and_persist_page(self):
+        root = self.page(content="Conteúdo original")
+        child = self.page("Filha sintética", parent=root)
+        data = self.call("GET", f"/workspaces/{self.workspace}/pages")
+        self.assertEqual({item["id"]: item["parent_id"] for item in data}, {root: None, child: root})
+        saved = self.call("PATCH", f"/pages/{root}", json={
+            "title": "Título revisto", "content": "Marcador trovão", "expected_revision": 1,
+        })
+        self.assertEqual(saved["revision"], 2)
+        self.assertEqual(self.call("GET", f"/pages/{root}"), saved)
+        results = self.call("GET", "/search", params={"workspace_id": self.workspace, "q": "trovao"})
+        self.assertEqual([row["id"] for row in results], [root])
+        self.call("GET", "/search", 422, params={"workspace_id": self.workspace, "q": '"'})
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT title, revision FROM documents WHERE id=?", (root,)).fetchone(),
+                             ("Título revisto", 2))
+
+    def test_concurrent_edits_and_revision_restores(self):
+        page = self.page(content="Inicial")
+        path = f"/pages/{page}"
+        updates = [("PATCH", path, {"title": "Edição", "content": text, "expected_revision": 1})
+                   for text in ("Primeiro texto", "Segundo texto")]
+        responses = self.race(*updates)
+        self.assert_statuses(responses, 200, 409)
+        winning_edit = next(response.json() for response in responses if response.status_code == 200)
+        self.assertEqual(self.call("GET", path), winning_edit)
+        restore = ("POST", path + "/revisions/1/restore", {"expected_revision": 2})
+        self.assert_statuses(self.race(restore, restore), 200, 409)
+        history = self.call("GET", path + "/revisions")
+        self.assertEqual([item["revision"] for item in history], [1, 2, 3])
+        self.assertEqual([item["content"] for item in history], ["Inicial", winning_edit["content"], "Inicial"])
+        self.call("POST", path + "/revisions/99/restore", 404, json={"expected_revision": 3})
+
+    def test_move_order_cycle_and_invalid_parents(self):
+        a, b, c = (self.page(title) for title in ("A", "B", "C"))
+        child = self.page("Filha", parent=a)
+        other = self.call("POST", "/workspaces", 201, json={"name": "Outro"})["id"]
+        foreign = self.page(workspace=other)
+
+        self.call("POST", f"/pages/{c}/move", json={
+            "parent_id": None, "position": 0, "expected_parent_id": None, "expected_position": 2,
+        })
+        nodes = self.call("GET", f"/workspaces/{self.workspace}/pages")
+        self.assertEqual([(node["id"], node["position"]) for node in nodes if node["parent_id"] is None],
+                         [(c, 0), (a, 1), (b, 2)])
+        self.call("POST", f"/pages/{a}/move", 422, json={"parent_id": child, "position": 0})
+        self.call("POST", f"/pages/{a}/move", 422, json={"parent_id": foreign, "position": 0})
+        self.call("POST", f"/pages/{a}/move", 404, json={"parent_id": "ausente", "position": 0})
+        self.call("POST", f"/pages/{a}/move", 422, json={"position": 99})
+        self.call("POST", f"/workspaces/{self.workspace}/pages", 422, json={"title": "Inválida", "parent_id": foreign})
+
+    def test_concurrent_moves_validate_location_and_cycle_inside_transaction(self):
+        a, b, c = (self.page(title) for title in ("A", "B", "C"))
+        move_a = f"/pages/{a}/move"
+        self.assert_statuses(self.race(
+            ("POST", move_a, {"parent_id": b, "position": 0, "expected_position": 0}),
+            ("POST", move_a, {"parent_id": c, "position": 0, "expected_position": 0}),
+        ), 200, 409)
+        self.call("POST", move_a, json={"parent_id": None, "position": 0})
+        self.assert_statuses(self.race(
+            ("POST", move_a, {"parent_id": b, "position": 0}),
+            ("POST", f"/pages/{b}/move", {"parent_id": a, "position": 0}),
+        ), 200, 422)
+
+    def test_tags_references_backlinks_and_isolation(self):
+        a, b = self.page("Origem"), self.page("Destino")
+        other = self.call("POST", "/workspaces", 201, json={"name": "Isolado"})["id"]
+        c = self.page(workspace=other)
+        tag_path = f"/workspaces/{self.workspace}/tags"
+        responses = self.race(("POST", tag_path, {"name": " Café "}), ("POST", tag_path, {"name": "CAFE\u0301"}))
+        self.assert_statuses(responses, 201, 409)
+        tag = next(response.json() for response in responses if response.status_code == 201)
+        tag_link = f"/pages/{a}/tags/{tag['id']}"
+        self.assert_statuses(self.race(("POST", tag_link, None), ("POST", tag_link, None)), 200, 409)
+        self.assertEqual(self.call("GET", f"/pages/{a}/tags"), [tag])
+        self.call("POST", f"/pages/{c}/tags/{tag['id']}", 422)
+        self.call("POST", f"/pages/{a}/tags/ausente", 404)
+        self.call("DELETE", tag_link)
+        self.assertEqual(self.call("GET", f"/pages/{a}/tags"), [])
+        self.call("DELETE", tag_link, 404)
+
+        ref = f"/pages/{a}/references/{b}"
+        self.assert_statuses(self.race(("POST", ref, None), ("POST", ref, None)), 200, 409)
+        self.assertEqual(self.call("GET", f"/pages/{a}/references")["references"], [{"id": b, "title": "Destino"}])
+        self.assertEqual(self.call("GET", f"/pages/{b}/references")["backlinks"], [{"id": a, "title": "Origem"}])
+        self.call("POST", f"/pages/{a}/references/{c}", 422)
+        self.call("POST", f"/pages/{a}/references/{a}", 422)
+        self.call("POST", f"/pages/{a}/references/ausente", 404)
+        self.call("DELETE", ref)
+        self.assertEqual(self.call("GET", f"/pages/{b}/references")["backlinks"], [])
+
+    def test_trash_restore_with_unavailable_parent_and_management(self):
+        parent = self.page("Pai")
+        child = self.page("Filha", parent=parent)
+        self.call("POST", f"/pages/{parent}/trash", 422, json={"expected_revision": 1})
+        for identifier in (child, parent):
+            self.call("POST", f"/pages/{identifier}/trash", json={"expected_revision": 1})
+            self.call("GET", f"/pages/{identifier}", 404)
+        nodes = self.call("GET", f"/workspaces/{self.workspace}/management")["pages"]
+        self.assertEqual({(node["status"], node["revision"]) for node in nodes}, {("trashed", 2)})
+        self.call("POST", f"/pages/{child}/restore", 422, json={"expected_revision": 2})
+        destination = self.page("Novo pai")
+        self.call("POST", f"/pages/{child}/restore", 409, json={"expected_revision": 1, "parent_id": destination})
+        recovered = self.call("POST", f"/pages/{child}/restore",
+                              json={"expected_revision": 2, "parent_id": destination})
+        self.assertEqual((recovered["parent_id"], recovered["status"], recovered["revision"]),
+                         (destination, "active", 3))
+        self.call("POST", f"/pages/{parent}/restore", json={"expected_revision": 2})
+
+    def test_trash_serializes_with_edit_and_with_moving_child(self):
+        parent = self.page("Pai")
+        path = f"/pages/{parent}"
+        responses = self.race(
+            ("POST", path + "/trash", {"expected_revision": 1}),
+            ("PATCH", path, {"title": "Editada", "content": "", "expected_revision": 1}),
+        )
+        self.assert_statuses(responses, 200, 409)
+        if responses[0].status_code == 200:
+            self.call("POST", path + "/restore", json={"expected_revision": 2})
+        revision = self.call("GET", path)["revision"]
+        child = self.page("Candidata")
+        responses = self.race(
+            ("POST", path + "/trash", {"expected_revision": revision}),
+            ("POST", f"/pages/{child}/move", {"parent_id": parent, "position": 0}),
+        )
+        self.assert_statuses(responses, 200, 422)
+        self.assertEqual(self.call("GET", f"/pages/{child}")["parent_id"],
+                         parent if responses[1].status_code == 200 else None)
+
+    def test_trash_serializes_with_unlink(self):
+        page = self.page()
+        path = f"/pages/{page}"
+        link = f"{path}/conversations/sample"
+        self.call("POST", link)
+        trashed, unlinked = self.race(
+            ("POST", path + "/trash", {"expected_revision": 1}),
+            ("DELETE", link, None),
+        )
+        self.assertEqual(trashed.status_code, 200, trashed.text)
+        self.assertIn(unlinked.status_code, (200, 409), unlinked.text)
+        self.call("POST", path + "/restore", json={"expected_revision": 2})
+        sources = self.call("GET", path + "/conversations")
+        self.assertEqual(bool(sources), unlinked.status_code == 409)
+
+    def test_project_lifecycle_and_page_associations(self):
+        project, page = self.project(), self.page()
+        project_path, link_path = f"/projects/{project}", f"/pages/{page}/project"
+        self.assertEqual(self.call("GET", "/projects")[0]["id"], project)
+        self.call("PATCH", project_path, json={"name": "Renomeado", "description": "Descrição"})
+        self.call("PATCH", link_path, 404, json={"project_id": "ausente", "expected_revision": 1})
+        linked = self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 1})
+        self.assertEqual((linked["project_id"], linked["revision"]), (project, 2))
+        self.call("PATCH", link_path, 409, json={"project_id": None, "expected_revision": 1})
+        self.call("POST", project_path + "/status", json={"status": "archived"})
+        details = self.call("GET", project_path)
+        self.assertEqual(details["project"]["name"], "Renomeado")
+        self.assertEqual(details["project"]["status"], "archived")
+        self.assertEqual([row["id"] for row in details["pages"]], [page])
+        self.call("PATCH", link_path, json={"project_id": None, "expected_revision": 2})
+        self.call("PATCH", link_path, 422, json={"project_id": project, "expected_revision": 3})
+        self.call("POST", project_path + "/conversations/sample", 422)
+        self.call("POST", project_path + "/status", json={"status": "active"})
+        self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 3})
+
+    def test_archive_races_with_page_and_conversation_associations(self):
+        for association in ("page", "conversation"):
+            with self.subTest(association=association):
+                project, page = self.project(), self.page()
+                endpoint = f"/projects/{project}"
+                link = (("PATCH", f"/pages/{page}/project", {"project_id": project, "expected_revision": 1})
+                        if association == "page" else ("POST", endpoint + "/conversations/sample", None))
+                archived, linked = self.race(("POST", endpoint + "/status", {"status": "archived"}), link)
+                self.assertEqual(archived.status_code, 200, archived.text)
+                self.assertIn(linked.status_code, (200, 422), linked.text)
+                details = self.call("GET", endpoint)
+                self.assertEqual(details["project"]["status"], "archived")
+                observed = details["pages"] if association == "page" else details["conversations"]
+                self.assertEqual(bool(observed), linked.status_code == 200)
+
+    def test_conversations_fts_branches_and_links_preserve_original(self):
+        page, project = self.page(), self.project()
+        page_link = f"/pages/{page}/conversations/sample"
+        project_link = f"/projects/{project}/conversations/sample"
+        for offset, identifier in ((0, "sample"), (1, "older")):
+            listing = self.call("GET", "/conversations", params={"offset": offset, "limit": 1})
+            self.assertEqual(listing["total"], 2)
+            self.assertEqual([row["id"] for row in listing["items"]], [identifier])
+        hits = self.call("GET", "/conversations/search", params={"q": "alternativo"})
+        self.assertEqual([(row["id"], row["node_id"]) for row in hits], [("sample", "branch")])
+        original = self.call("GET", "/conversations/sample")
+        self.assertEqual([[node["node_id"] for node in path] for path in original["paths"]],
+                         [["root", "first"], ["root", "branch"]])
+        self.assertEqual(original["current_path"], 1)
+        for path in (page_link, project_link):
+            self.call("POST", path)
+            self.call("POST", path, 409)
+        self.assertEqual(self.call("GET", f"/pages/{page}/conversations")[0]["id"], "sample")
+        self.assertEqual(self.call("GET", "/conversations/sample")["projects"][0]["id"], project)
+        self.assertEqual(self.call("GET", f"/projects/{project}")["conversations"][0]["id"], "sample")
+        self.call("POST", f"/projects/{project}/status", json={"status": "archived"})
+        for path in (page_link, project_link):
+            self.call("DELETE", path)
+            self.call("DELETE", path, 404)
+        self.assertEqual(self.call("GET", "/conversations/sample"), original)
+        self.assertEqual(self.call("GET", f"/pages/{page}/conversations"), [])
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT raw_json FROM conversations WHERE id='sample'").fetchone()[0],
+                             '{"fixture":true}')
+        for path in ("/conversations/ausente", "/projects/ausente", "/pages/ausente", "/workspaces/ausente/pages"):
+            self.call("GET", path, 404)
+        self.call("POST", f"/pages/{page}/conversations/ausente", 404)
+        self.call("POST", f"/projects/{project}/conversations/ausente", 404)
+
+    def test_validation_body_limits_headers_and_read_origin(self):
+        marker = "Marcador privado sintético"
+        invalid = self.call("POST", "/workspaces", 422, json={"name": {"detail": marker}})
+        self.assertNotIn(marker, str(invalid))
+        self.call("POST", "/workspaces", 422, content=b'{"name":',
+                  headers={"Content-Type": "application/json"})
+        self.call("GET", "/conversations", 422, params={"offset": 2**63})
+        self.call("GET", "/workspaces", 403, headers={"Origin": "http://origem.invalid"})
+        self.call("GET", "/workspaces", 403, headers={"X-Forwarded-For": "127.0.0.1"})
+        self.call("POST", "/workspaces", 400, content=b"{}", headers={"Content-Length": "1"})
+        self.call("POST", "/auth/login", 413, content=b"x" * (LOGIN_BODY_LIMIT + 1))
+        self.call("GET", "/workspaces/", 404, headers={"Host": "origem.invalid"})
+
+        content = "linha sintética✨\n" * 16_000
+        self.assertGreater(len(content.encode()), DEFAULT_BODY_LIMIT)
+        page = self.page(content=content)
+        self.assertEqual(self.call("GET", f"/pages/{page}")["content"], content)
+
+        def chunks():
+            yield b"x" * DEFAULT_BODY_LIMIT
+            yield b"x"
+
+        self.call("POST", "/workspaces", 413, content=chunks())
+        response = self.client.options("/api/v1/workspaces", headers={"Access-Control-Request-Method": "POST"})
+        self.assertNotIn("access-control-allow-origin", response.headers)
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+        self.assertEqual(response.headers["x-frame-options"], "DENY")
+        self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+        self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_https_accepts_forwarded_scheme_only_from_configured_proxy(self):
+        host = "knowledge.example.test"
+        proxy = "192.0.2.10"
+        forwarded = ProxyHeadersMiddleware(app, trusted_hosts=proxy)
+        with patch.dict(os.environ, {
+            "VILLAZ_ENV": "stg", "VILLAZ_AUTH_ORIGIN": f"https://{host}",
+            "VILLAZ_AUTH_ALLOW_HTTP": "0",
+        }):
+            for peer, expected in ((proxy, 200), ("192.0.2.11", 403)):
+                with self.subTest(peer=peer), TestClient(
+                    forwarded, base_url=f"http://{host}", client=(peer, 12345),
+                ) as client:
+                    response = client.get("/api/v1/health", headers={
+                        "X-Forwarded-Proto": "https", "X-Forwarded-For": "198.51.100.5",
+                    })
+                    self.assertEqual(response.status_code, expected)
+
+    def test_incompatible_or_missing_core_is_never_created_or_migrated(self):
+        missing = self.path.with_name("missing.sqlite3")
+        with patch.dict(os.environ, {"VILLAZ_DATABASE": str(missing)}):
+            self.call("GET", "/workspaces", 503)
+            self.call("POST", "/workspaces", 503, json={"name": "Sintético"})
+        self.assertFalse(missing.exists())
+        incompatible = self.path.with_name("legacy.sqlite3")
+        with closing(sqlite3.connect(incompatible)) as db:
+            db.execute("PRAGMA user_version=3")
+        with patch.dict(os.environ, {"VILLAZ_DATABASE": str(incompatible)}):
+            self.call("GET", "/workspaces", 503)
+            self.call("POST", "/workspaces", 503, json={"name": "Sintético"})
+        with closing(sqlite3.connect(incompatible)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT name FROM sqlite_schema").fetchall(), [])
+
+    def test_busy_response_and_domain_authorizer(self):
+        with closing(sqlite3.connect(self.path)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            response = self.client.post("/api/v1/workspaces", json={"name": "Ocupado"})
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.headers["retry-after"], "1")
+            self.assertNotIn("locked", response.text)
+        self.call("POST", "/workspaces", 201, json={"name": "Ocupado"})
+        with closing(open_domain_database(self.path)) as db:
+            for statement in (
+                "UPDATE conversations SET title='Alterada'",
+                "DELETE FROM message_nodes",
+                "INSERT INTO pages_search(pages_search) VALUES ('delete-all')",
+                "CREATE TEMP TABLE shadow (id TEXT)",
+                "PRAGMA foreign_keys=OFF",
+                "ATTACH ':memory:' AS external",
+            ):
+                with self.subTest(statement=statement), self.assertRaises(sqlite3.DatabaseError):
+                    db.execute(statement)
+            self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

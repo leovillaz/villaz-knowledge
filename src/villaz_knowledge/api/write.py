@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from villaz_knowledge import core, knowledge
+from villaz_knowledge.api.http import database_unavailable
 from villaz_knowledge.domain_database import open_domain_database
 
 
@@ -51,7 +52,7 @@ class RevisionRequest(BaseModel):
 
 
 @contextmanager
-def writable_database():
+def writable_database(*, snapshot=False):
     try:
         path = Path(
             os.environ["VILLAZ_DATABASE"]
@@ -64,13 +65,13 @@ def writable_database():
 
     except HTTPException:
         raise
-    except (OSError, ValueError, KeyError, sqlite3.Error):
-        raise HTTPException(
-            503, "Banco DEV indisponível."
-        ) from None
+    except (OSError, ValueError, RuntimeError, KeyError, sqlite3.Error) as exc:
+        raise database_unavailable(exc, "Banco DEV indisponível.") from None
 
     with closing(connection) as db:
         try:
+            if snapshot:
+                db.execute("BEGIN")
             yield db
 
         except core.DuplicateWorkspace:
@@ -78,6 +79,10 @@ def writable_database():
             raise HTTPException(
                 409, "Já existe um workspace com esse nome."
             ) from None
+
+        except knowledge.DuplicateAssociation:
+            db.rollback()
+            raise HTTPException(409, "O vínculo já existe.") from None
 
         except knowledge.RevisionConflict:
             db.rollback()
@@ -92,17 +97,26 @@ def writable_database():
                 404, "Registro não encontrado."
             ) from None
 
-        except (ValueError, sqlite3.IntegrityError):
+        except sqlite3.IntegrityError as exc:
+            db.rollback()
+            duplicate = exc.sqlite_errorcode in {
+                sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE,
+            }
+            if duplicate:
+                raise HTTPException(409, "O registro ou vínculo já existe.") from None
+            raise HTTPException(
+                422, "Operação incompatível com as regras do Knowledge Core."
+            ) from None
+
+        except (ValueError, OverflowError):
             db.rollback()
             raise HTTPException(
                 422, "Operação incompatível com as regras do Knowledge Core."
             ) from None
 
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
             db.rollback()
-            raise HTTPException(
-                503, "Não foi possível concluir a operação no banco."
-            ) from None
+            raise database_unavailable(exc, "Não foi possível concluir a operação no banco.") from None
 
 
 def active_page(db, page_id):
@@ -139,7 +153,7 @@ def create_page(workspace_id: str, body: PageCreate):
 
 @router.patch("/pages/{page_id}")
 def update_page(page_id: str, body: PageUpdate):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
 
         knowledge.update_document(
@@ -155,7 +169,7 @@ def update_page(page_id: str, body: PageUpdate):
 
 @router.post("/pages/{page_id}/trash")
 def trash_page(page_id: str, body: RevisionRequest):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
 
         return knowledge.set_document_status(
@@ -172,7 +186,7 @@ def restore_revision(
     revision: int,
     body: RevisionRequest,
 ):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
 
         knowledge.restore_revision(

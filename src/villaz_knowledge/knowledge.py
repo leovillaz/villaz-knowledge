@@ -12,6 +12,10 @@ class RevisionConflict(ValueError):
     """A revisão esperada já não é a revisão atual."""
 
 
+class DuplicateAssociation(ValueError):
+    """O vínculo solicitado já existe."""
+
+
 def _now():
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
@@ -40,6 +44,11 @@ def _atomic(connection):
         raise
 
 
+def _reserve_write(connection):
+    # Uma escrita sem linhas reserva o escritor antes de ler precondições.
+    connection.execute("UPDATE documents SET revision=revision WHERE 0")
+
+
 def _get(connection, sql, values):
     cursor = connection.execute(sql, values)
     row = cursor.fetchone()
@@ -55,7 +64,7 @@ def create_project(connection, name, description=None):
     identifier, now = str(uuid4()), _now()
     with _atomic(connection):
         connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, 'active')", (identifier, name, description, now, now))
-    return get_project(connection, identifier)
+        return get_project(connection, identifier)
 
 
 def get_project(connection, identifier):
@@ -73,21 +82,22 @@ def link_conversation_project(connection, conversation_id, project_id):
     _required(conversation_id, "Conversa")
     _required(project_id, "Projeto")
     with _atomic(connection):
+        _reserve_write(connection)
         project = get_project(connection, project_id)
-        if project["status"] == "archived":
-            raise ValueError("Projetos arquivados não aceitam novas associações.")
         if connection.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone() is None:
             raise LookupError("Conversa não encontrada.")
+        if project["status"] == "archived":
+            raise ValueError("Projetos arquivados não aceitam novas associações.")
         if connection.execute(
             "SELECT 1 FROM conversation_projects WHERE project_id = ? AND conversation_id = ?",
             (project_id, conversation_id),
         ).fetchone() is not None:
-            raise ValueError("A conversa já está associada ao projeto.")
+            raise DuplicateAssociation("A conversa já está associada ao projeto.")
         connection.execute(
             "INSERT INTO conversation_projects (project_id, conversation_id, created_at) VALUES (?, ?, ?)",
             (project_id, conversation_id, _now()),
         )
-    return get_conversation_project(connection, conversation_id, project_id)
+        return get_conversation_project(connection, conversation_id, project_id)
 
 
 def get_conversation_project(connection, conversation_id, project_id):
@@ -170,18 +180,24 @@ def update_project(connection, identifier, *, name, description=None, status=Non
     if status not in (None, "active", "archived") or (description is not None and not isinstance(description, str)):
         raise ValueError("Projeto inválido.")
     with _atomic(connection):
+        _reserve_write(connection)
         current = get_project(connection, identifier)
         status = current["status"] if status is None else status
         if (name, description, status) != (current["name"], current["description"], current["status"]):
             connection.execute("UPDATE projects SET name=?, description=?, status=?, updated_at=? WHERE id=?",
                                (name, description, status, _now(), identifier))
-    return get_project(connection, identifier)
+        return get_project(connection, identifier)
 
 
 def set_project_status(connection, identifier, status):
+    if status not in ("active", "archived"):
+        raise ValueError("Projeto inválido.")
     with _atomic(connection):
-        current = get_project(connection, identifier)
-        return update_project(connection, identifier, name=current["name"], description=current["description"], status=status)
+        connection.execute(
+            "UPDATE projects SET status=?, updated_at=? WHERE id=? AND status<>?",
+            (status, _now(), identifier, status),
+        )
+        return get_project(connection, identifier)
 
 
 def create_document(connection, title, content, project_id=None):
@@ -191,6 +207,7 @@ def create_document(connection, title, content, project_id=None):
     identifier, now = str(uuid4()), _now()
     with _atomic(connection):
         if project_id is not None:
+            _reserve_write(connection)
             project = connection.execute('SELECT status FROM projects WHERE id=?', (project_id,)).fetchone()
             if project is not None and project[0] != 'active':
                 raise ValueError('Projeto arquivado não aceita novas associações.')
@@ -205,7 +222,7 @@ def create_document(connection, title, content, project_id=None):
                                       (workspace[0],)).fetchone()[0]
         connection.execute('INSERT INTO pages VALUES (?, ?, NULL, ?, ?, ?)',
                            (identifier, workspace[0], position, now, now))
-    return get_document(connection, identifier)
+        return get_document(connection, identifier)
 
 
 def get_document(connection, identifier):
@@ -232,8 +249,7 @@ def update_document(connection, identifier, expected_revision, *, title, content
     if type(expected_revision) is not int or expected_revision < 1:
         raise ValueError("Revisão esperada inválida.")
     with _atomic(connection):
-        # Obter reserva de escrita antes de ler estado usado nas invariantes.
-        connection.execute('UPDATE documents SET revision=revision WHERE 0')
+        _reserve_write(connection)
         current = get_document(connection, identifier)
         if current["revision"] != expected_revision:
             raise RevisionConflict("Revisão divergente.")
@@ -260,12 +276,12 @@ def update_document(connection, identifier, expected_revision, *, title, content
                 raise RevisionConflict("Revisão divergente.")
             connection.execute("INSERT INTO document_revisions VALUES (?, ?, ?, ?, ?, ?, ?)",
                                (identifier, revision, *values, now))
-    return get_document(connection, identifier)
+        return get_document(connection, identifier)
 
 
 def set_document_status(connection, identifier, expected_revision, status):
     with _atomic(connection):
-        connection.execute('UPDATE documents SET revision=revision WHERE 0')
+        _reserve_write(connection)
         current = get_document(connection, identifier)
         return update_document(connection, identifier, expected_revision, title=current["title"], content=current["content"],
                                project_id=current["project_id"], status=status)
@@ -273,7 +289,7 @@ def set_document_status(connection, identifier, expected_revision, status):
 
 def restore_revision(connection, identifier, expected_revision, revision):
     with _atomic(connection):
-        connection.execute('UPDATE documents SET revision=revision WHERE 0')
+        _reserve_write(connection)
         old = _get(connection, "SELECT * FROM document_revisions WHERE document_id=? AND revision=?", (identifier, revision))
         return update_document(connection, identifier, expected_revision, title=old["title"], content=old["content"],
                                project_id=old["project_id"])

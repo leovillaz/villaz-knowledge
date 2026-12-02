@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from villaz_knowledge import core
+from villaz_knowledge import core, knowledge
 from villaz_knowledge.api.write import (
     writable_database,
     require_dev_write,
@@ -20,6 +20,8 @@ router = APIRouter(
 class MoveRequest(BaseModel):
     parent_id: str | None = None
     position: int = Field(ge=0)
+    expected_parent_id: str | None = None
+    expected_position: int | None = Field(default=None, ge=0)
 
 
 class TagCreate(BaseModel):
@@ -33,7 +35,7 @@ class RestoreRequest(BaseModel):
 
 @router.get("/workspaces/{workspace_id}/management")
 def workspace_management(workspace_id: str):
-    with writable_database() as db:
+    with writable_database(snapshot=True) as db:
         if db.execute(
             "SELECT 1 FROM workspaces WHERE id=?",
             (workspace_id,),
@@ -67,10 +69,18 @@ def workspace_management(workspace_id: str):
 
 @router.post("/pages/{page_id}/move")
 def move_page(page_id: str, body: MoveRequest):
+    expected = None
+    if body.expected_position is not None:
+        expected = (body.expected_parent_id, body.expected_position)
+    elif "expected_parent_id" in body.model_fields_set:
+        raise HTTPException(422, "Informe a posição esperada para validar a movimentação.")
     with writable_database() as db:
-        return core.move_page(
-            db, page_id, body.parent_id, body.position
-        )
+        try:
+            return core.move_page(
+                db, page_id, body.parent_id, body.position, expected_location=expected,
+            )
+        except knowledge.RevisionConflict:
+            raise HTTPException(409, "A localização da página mudou. Recarregue a árvore.") from None
 
 
 @router.post("/workspaces/{workspace_id}/tags", status_code=201)
@@ -90,7 +100,7 @@ def create_tag(workspace_id: str, body: TagCreate):
 
 @router.post("/pages/{page_id}/tags/{tag_id}")
 def link_tag(page_id: str, tag_id: str):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
         core.link_tag(db, page_id, tag_id)
         return {"status": "ok"}
@@ -98,7 +108,7 @@ def link_tag(page_id: str, tag_id: str):
 
 @router.delete("/pages/{page_id}/tags/{tag_id}")
 def unlink_tag(page_id: str, tag_id: str):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
         core.unlink_tag(db, page_id, tag_id)
         return {"status": "ok"}
@@ -113,7 +123,7 @@ def link_reference(page_id: str, target_id: str):
 
 @router.delete("/pages/{page_id}/references/{target_id}")
 def unlink_reference(page_id: str, target_id: str):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
         core.unlink_reference(db, page_id, target_id)
         return {"status": "ok"}
@@ -121,10 +131,6 @@ def unlink_reference(page_id: str, target_id: str):
 
 @router.post("/pages/{page_id}/restore")
 def restore_page(page_id: str, body: RestoreRequest):
+    parent = body.parent_id if "parent_id" in body.model_fields_set else knowledge._UNSET
     with writable_database() as db:
-        return core.restore_page(
-            db,
-            page_id,
-            body.expected_revision,
-            parent=body.parent_id,
-        )
+        return core.restore_page(db, page_id, body.expected_revision, parent=parent)

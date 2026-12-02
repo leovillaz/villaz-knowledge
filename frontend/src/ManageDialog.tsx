@@ -143,10 +143,17 @@ export default function ManageDialog(props: Props) {
     destination: string | null,
     position: number,
   ) {
+    const current = nodes.find(node => node.id === pageId)
+    if (!current) return
     return run(() => request(
       `${pagePath}/move`,
       'POST',
-      { parent_id: destination, position },
+      {
+        parent_id: destination,
+        position,
+        expected_parent_id: current.parent_id,
+        expected_position: current.position,
+      },
     ), pageId)
   }
 

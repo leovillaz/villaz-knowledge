@@ -12,7 +12,7 @@ No checkout revisado, como usuário que executa a aplicação, com Python 3.12, 
 
 O script exporta os arquivos do commit, ignora alterações locais, cria venv próprio, instala versões fixadas de `deploy/requirements-lock.txt` e o projeto com o extra `web`, verifica dependências e executa `unittest`. A release só é considerada pronta quando contém `.release-commit`. Não substitui diretórios existentes. O lock fixa versões, não hashes: obtenha pacotes de fonte confiável. Arquivos gerados pelo processo de build e pelo venv não fazem parte do commit.
 
-Os testes REST usam a dependência opcional `api`. O build da release Streamlit executa a suíte do extra `web`; para validar a API, instale os dois extras com o lock da API conforme [Instalação](INSTALLATION.md) e execute a suíte completa.
+O build da release Streamlit executa a suíte com o extra `web`. Para a regressão REST completa, instale também os extras `api` e `test` conforme [Instalação](INSTALLATION.md).
 
 ## Ativação e rollback
 

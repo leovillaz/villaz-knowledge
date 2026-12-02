@@ -36,7 +36,7 @@ class PageProject(BaseModel):
 
 @router.get("/projects")
 def projects():
-    with writable_database() as db:
+    with writable_database(snapshot=True) as db:
         return knowledge.list_projects(db)
 
 
@@ -69,7 +69,7 @@ def project_status(project_id: str, body: ProjectStatus):
 
 @router.get("/projects/{project_id}")
 def project_details(project_id: str):
-    with writable_database() as db:
+    with writable_database(snapshot=True) as db:
         return {
             "project": knowledge.get_project(
                 db, project_id
@@ -100,8 +100,10 @@ def project_details(project_id: str):
 
 @router.patch("/pages/{page_id}/project")
 def page_project(page_id: str, body: PageProject):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         page = active_page(db, page_id)
+        if body.project_id is not None:
+            knowledge.get_project(db, body.project_id)
 
         knowledge.update_document(
             db,
@@ -117,10 +119,10 @@ def page_project(page_id: str, body: PageProject):
 
 @router.get("/conversations")
 def conversations(
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     limit: int = Query(default=50, ge=1, le=100),
 ):
-    with writable_database() as db:
+    with writable_database(snapshot=True) as db:
         total = db.execute(
             "SELECT count(*) FROM conversations"
         ).fetchone()[0]
@@ -149,7 +151,7 @@ def search_conversations(
     q: str = Query(min_length=1, max_length=500),
     limit: int = Query(default=50, ge=1, le=100),
 ):
-    with writable_database() as db:
+    with writable_database(snapshot=True) as db:
         try:
             rows = queries.search_messages(db, q, limit)
         except queries.InvalidSearch:
@@ -170,7 +172,7 @@ def search_conversations(
 
 @router.get("/conversations/{conversation_id}")
 def conversation_details(conversation_id: str):
-    with writable_database() as db:
+    with writable_database(snapshot=True) as db:
         db.row_factory = __import__("sqlite3").Row
 
         title, paths, current = queries.conversation_paths(
@@ -225,7 +227,7 @@ def link_source(page_id: str, conversation_id: str):
     "/pages/{page_id}/conversations/{conversation_id}"
 )
 def unlink_source(page_id: str, conversation_id: str):
-    with writable_database() as db:
+    with writable_database() as db, core._write(db):
         active_page(db, page_id)
         core.unlink_conversation(db, page_id, conversation_id)
         return {"status": "ok"}
