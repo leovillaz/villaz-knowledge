@@ -1,6 +1,7 @@
 """Estruturas aditivas do Knowledge Core e migração explícita do schema v3."""
 
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -159,12 +160,14 @@ def rebuild_pages_search(connection: sqlite3.Connection) -> None:
         raise ValueError('Habilite as chaves estrangeiras antes da reconstrução.')
     connection.execute('SAVEPOINT rebuild_pages_search')
     try:
-        connection.execute('DELETE FROM pages_search')
-        connection.execute("""INSERT INTO pages_search (document_id, workspace_id, title, content)
-            SELECT p.document_id, p.workspace_id, d.title, d.content
-            FROM pages AS p JOIN documents AS d ON d.id = p.document_id
-            WHERE d.status = 'active'""")
-        connection.execute('RELEASE SAVEPOINT rebuild_pages_search')
+        maintenance = getattr(connection, '_rebuild_fts', nullcontext)
+        with maintenance():
+            connection.execute('DELETE FROM pages_search')
+            connection.execute("""INSERT INTO pages_search (document_id, workspace_id, title, content)
+                SELECT p.document_id, p.workspace_id, d.title, d.content
+                FROM pages AS p JOIN documents AS d ON d.id = p.document_id
+                WHERE d.status = 'active'""")
+            connection.execute('RELEASE SAVEPOINT rebuild_pages_search')
     except Exception:
         connection.execute('ROLLBACK TO SAVEPOINT rebuild_pages_search')
         connection.execute('RELEASE SAVEPOINT rebuild_pages_search')

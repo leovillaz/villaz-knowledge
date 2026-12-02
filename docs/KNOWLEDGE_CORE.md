@@ -1,6 +1,6 @@
 # Knowledge Core — especificação funcional e técnica
 
-**Estado:** proposta para a Fase 2, não implementada. Base analisada: `main` em `26beee53c945b841ae1b66f623f18eae891affdf`, SQLite v3. Esta especificação não autoriza migração ou implantação. O escopo de produto, decisões e portabilidade futuras continua no [roadmap](ROADMAP.md).
+**Estado:** especificação aprovada para a Fase 2; implementação inicial em revisão. Base analisada: `main` em `26beee53c945b841ae1b66f623f18eae891affdf`, SQLite v3. Esta especificação não autoriza migração ou implantação. O escopo de produto, decisões e portabilidade futuras continua no [roadmap](ROADMAP.md).
 
 ## Objetivos e fronteiras
 

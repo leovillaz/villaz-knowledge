@@ -4,7 +4,7 @@ SQLite em WAL exige snapshot consistente: copiar somente o arquivo principal enq
 
 ## Rotina automatizada Linux
 
-A CLI usa a API de backup SQLite, valida integridade e esquema v3, cifra com GPG assimétrico, registra SHA-256 e mantém sete conjuntos válidos. Requer Linux, GnuPG, chave pública validada, espaço e permissões. Origem e destino devem estar sob o mesmo **ponto de montagem real**, informado por `--mount`; a rotina recusa execução se não estiver montado. Usar `/` não verifica a presença de um disco de dados separado.
+A CLI usa a API de backup SQLite, valida integridade e esquema v4, cifra com GPG assimétrico, registra SHA-256 e mantém sete conjuntos válidos. Requer Linux, GnuPG, chave pública validada, espaço e permissões. Origem e destino devem estar sob o mesmo **ponto de montagem real**, informado por `--mount`; a rotina recusa execução se não estiver montado. Usar `/` não verifica a presença de um disco de dados separado.
 
 Prepare a chave pública e a identidade em um `GNUPGHOME` privado e crie o diretório de destino protegido antes de executar. Use dados sintéticos para validar primeiro:
 

@@ -45,7 +45,7 @@ O **VillaZ Knowledge** nasce para transformar um histórico de conversas em uma 
 ```mermaid
 flowchart TD
     J["Exportação ChatGPT (JSON)"] --> I["Validação e importação"]
-    I --> D[("SQLite v3")]
+    I --> D[("SQLite v4")]
     U["Usuário local"] --> S["Streamlit"]
     S <--> D
     D <--> F[("FTS5 · índice de pesquisa")]

@@ -19,7 +19,7 @@ Verifique o suporte a FTS5 sem abrir dados existentes:
 .venv/bin/python -c 'import sqlite3; c=sqlite3.connect(":memory:"); c.execute("create virtual table probe using fts5(text)"); print(sqlite3.sqlite_version)'
 ```
 
-Crie um diretório privado e um **novo** banco vazio. O comando abaixo recusa banco ou auxiliares já existentes; escolha outro caminho se algum existir. Não aponte para uma instalação existente. A inicialização usa WAL e cria o esquema v3; ela não migra bancos antigos.
+Crie um diretório privado e um **novo** banco vazio. O comando abaixo recusa banco ou auxiliares já existentes; escolha outro caminho se algum existir. Não aponte para uma instalação existente. A inicialização usa WAL e cria o esquema v4; ela não migra bancos antigos.
 
 ```bash
 umask 077

@@ -103,3 +103,20 @@ def conversation_paths(connection: sqlite3.Connection, conversation_id: str) -> 
     current_index = next((i for i, path in enumerate(paths)
                           if path[-1]["node_id"] == current), 0)
     return conversation["title"], paths, current_index
+
+
+def search_pages(connection: sqlite3.Connection, workspace: str, query: str, limit: int = 50) -> list[sqlite3.Row]:
+    """Pesquisa páginas ativas em um workspace, sem registrar a consulta."""
+    if not query.strip():
+        return []
+    if not 1 <= limit <= 100:
+        raise ValueError('Limite inválido.')
+    try:
+        return connection.execute('''SELECT d.id, d.title,
+            snippet(pages_search, 3, '', '', '…', 24) AS excerpt
+            FROM pages_search JOIN documents d ON d.id=pages_search.document_id
+            JOIN pages p ON p.document_id=d.id
+            WHERE pages_search MATCH ? AND p.workspace_id=? AND d.status='active'
+            ORDER BY rank, d.id LIMIT ?''', (query, workspace, limit)).fetchall()
+    except sqlite3.OperationalError as exc:
+        raise InvalidSearch('Consulta de pesquisa inválida.') from exc

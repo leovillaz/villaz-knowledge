@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from villaz_knowledge.knowledge import create_document, create_project, get_document, update_document
+from villaz_knowledge.core_schema import rebuild_pages_search
 from villaz_knowledge.storage import open_database
 from villaz_knowledge.web_knowledge import conversation_projects_panel, open_domain_database
 
@@ -19,6 +20,33 @@ except ImportError:
 
 
 class TestWriteConnection(unittest.TestCase):
+    def test_fts_shadow_and_history_reject_direct_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'synthetic.sqlite'
+            with closing(open_database(path)):
+                pass
+            with closing(open_domain_database(path)) as db:
+                document = create_document(db, 'Sintético', 'conteúdo pesquisável')
+                for sql in ('DELETE FROM pages_search', 'DELETE FROM pages_search_data',
+                            "INSERT INTO conversations(id) VALUES ('x')"):
+                    with self.subTest(sql=sql), self.assertRaises(sqlite3.DatabaseError):
+                        db.execute(sql)
+                cursor = db.cursor()
+                cursor.execute('SELECT 1')
+                with self.assertRaises(sqlite3.DatabaseError):
+                    cursor.execute('DELETE FROM pages_search_content')
+                with self.assertRaises(ValueError):
+                    cursor.executescript('DELETE FROM pages_search_data;')
+                db.execute('BEGIN IMMEDIATE')
+                create_document(db, 'Outra página', 'temporário')
+                with self.assertRaises(sqlite3.DatabaseError):
+                    db.execute('DELETE FROM pages_search_data')
+                db.rollback()
+                rebuild_pages_search(db)
+                with self.assertRaises(sqlite3.DatabaseError):
+                    db.execute('DELETE FROM pages_search_data')
+                self.assertEqual(db.execute('SELECT document_id FROM pages_search').fetchall(), [(document['id'],)])
+
     def test_existing_v2_only_and_historical_tables_protected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "db.sqlite"

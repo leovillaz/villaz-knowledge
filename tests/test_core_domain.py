@@ -6,6 +6,7 @@ from pathlib import Path
 
 from villaz_knowledge import core, knowledge
 from villaz_knowledge.database import initialize_database
+from villaz_knowledge.queries import InvalidSearch, search_pages
 
 
 class CoreDomainTests(unittest.TestCase):
@@ -107,6 +108,18 @@ class CoreDomainTests(unittest.TestCase):
         other = core.create_page(self.db, self.workspace, 'Sem projeto')['document_id']
         with self.assertRaises(ValueError):
             knowledge.update_document(self.db, other, 1, title='Sem projeto', content='', project_id=project['id'])
+
+    def test_page_search_filters_workspace_trash_and_invalid_input(self):
+        page = core.create_page(self.db, self.workspace, 'Café', 'palavra de busca')['document_id']
+        other = core.create_workspace(self.db, 'Outro')
+        core.create_page(self.db, other, 'Outro', 'palavra')
+        self.assertEqual([row[0] for row in search_pages(self.db, self.workspace, 'palavra')], [page])
+        self.assertEqual([row[0] for row in search_pages(self.db, self.workspace, 'cafe')], [page])
+        self.assertEqual(search_pages(self.db, self.workspace, ''), [])
+        with self.assertRaises(InvalidSearch):
+            search_pages(self.db, self.workspace, '"')
+        knowledge.set_document_status(self.db, page, 1, 'trashed')
+        self.assertEqual(search_pages(self.db, self.workspace, 'palavra'), [])
 
 
 if __name__ == '__main__':

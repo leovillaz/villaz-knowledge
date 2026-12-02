@@ -1,6 +1,6 @@
 # Migrações SQLite
 
-O esquema atual é a versão 3. Bancos novos são criados diretamente nessa versão por `initialize_database`. A abertura da aplicação não migra bancos: versões incompatíveis são recusadas.
+O esquema atual é a versão 4. Bancos novos são criados diretamente nessa versão por `initialize_database`. A abertura da aplicação não migra bancos: versões incompatíveis são recusadas.
 
 ## v2 → v3
 
@@ -23,3 +23,7 @@ Ela valida `PRAGMA user_version`, exige as tabelas do v2, rejeita estruturas ine
 6. Só após aprovação, planeje a atualização da instalação de produção e mantenha a cópia anterior para rollback.
 
 Não execute essa rotina na instalação de produção durante este ciclo.
+
+## v3 → v4
+
+A função `migrate_v3_to_v4` é explícita, transacional e exige FKs habilitadas. Ela cria o workspace padrão, metadados de páginas e índice FTS sem alterar o conteúdo dos documentos ou as conversas. Teste apenas com fixtures sintéticas. Bancos v3 são recusados na abertura e não são migrados automaticamente; uma implantação futura exige procedimento específico de recuperação e janela de migração. O rollback automático de releases aceita somente schemas compatíveis.

@@ -1,6 +1,6 @@
 # Instruções para agentes
 
-VillaZ Knowledge é uma base pessoal local-first para pesquisar e organizar conhecimento. Python e Streamlit usam SQLite v3 e FTS5; importação, domínio, consultas e backup ficam em `src/villaz_knowledge/`, a interface em `app.py`, testes em `tests/`, exemplos operacionais em `deploy/` e guias em `docs/`.
+VillaZ Knowledge é uma base pessoal local-first para pesquisar e organizar conhecimento. Python e Streamlit usam SQLite v4 e FTS5; importação, domínio, consultas e backup ficam em `src/villaz_knowledge/`, a interface em `app.py`, testes em `tests/`, exemplos operacionais em `deploy/` e guias em `docs/`.
 
 Use DEV e STG com bancos sintéticos separados; STG é homologação sob demanda. PRD usa release independente e dados reais. É proibido acessar ou modificar o banco PRD durante desenvolvimento e testes. Não versione informações pessoais, segredos, chaves, bancos reais ou backups.
 
