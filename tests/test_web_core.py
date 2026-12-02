@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from villaz_knowledge.storage import open_database
-from villaz_knowledge.knowledge import create_document
+from villaz_knowledge.knowledge import create_document, update_document
+from villaz_knowledge import core
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -17,6 +18,46 @@ except ImportError:
 
 @unittest.skipIf(AppTest is None, 'Streamlit não instalado')
 class TestCoreUI(unittest.TestCase):
+    def test_filter_and_navigation_between_references(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'synthetic.sqlite3'
+            with closing(open_database(path)) as db:
+                first = create_document(db, 'Origem', 'texto')['id']
+                second = create_document(db, 'Destino', 'texto')['id']
+                workspace = core.list_workspaces(db)[0][0]
+                tag = core.create_tag(db, workspace, 'Filtro')
+                core.link_tag(db, first, tag)
+                core.link_reference(db, first, second)
+            with patch.dict(os.environ, {'VILLAZ_DATABASE': str(path)}):
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py')).run()
+                app.sidebar.radio[0].set_value('Páginas').run()
+                next(x for x in app.selectbox if x.label == 'Filtrar por tag').select(tag).run()
+                self.assertEqual(next(x for x in app.selectbox if x.label == 'Páginas').options, ['Origem'])
+                next(x for x in app.button if x.label == 'Abrir página referenciada').click().run()
+                self.assertEqual(next(x for x in app.text_input if x.label == 'Título').value, 'Destino')
+                next(x for x in app.button if x.label == 'Abrir página de backlink').click().run()
+                self.assertEqual(next(x for x in app.text_input if x.label == 'Título').value, 'Origem')
+                self.assertEqual(len(app.exception), 0)
+
+    def test_successive_saves_and_conflicting_draft(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'synthetic.sqlite3'
+            with closing(open_database(path)) as db:
+                identifier = create_document(db, 'Página', 'original')['id']
+            with patch.dict(os.environ, {'VILLAZ_DATABASE': str(path)}):
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py')).run()
+                app.sidebar.radio[0].set_value('Páginas').run()
+                for value in ('primeiro', 'segundo'):
+                    next(x for x in app.text_area if x.label == 'Markdown').set_value(value)
+                    next(x for x in app.button if x.label == 'Salvar página').click().run()
+                with closing(open_database(path)) as db:
+                    update_document(db, identifier, 3, title='Página', content='edição concorrente')
+                next(x for x in app.text_area if x.label == 'Markdown').set_value('rascunho preservado')
+                next(x for x in app.button if x.label == 'Salvar página').click().run()
+                self.assertEqual(next(x for x in app.text_area if x.label == 'Markdown').value, 'rascunho preservado')
+                self.assertTrue(app.error)
+                self.assertEqual(len(app.exception), 0)
+
     def test_move_and_restore_revision(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'synthetic.sqlite3'

@@ -40,6 +40,11 @@ def _open_conversation(identifier):
     st.session_state['navigation'] = 'Pesquisa'
 
 
+def _open_page(identifier):
+    st.session_state['kc_tag_filter'] = ''
+    st.session_state['kc_page'] = identifier
+
+
 def core_page(db):
     st.subheader('Knowledge Core')
     workspaces = dict(core.list_workspaces(db))
@@ -66,14 +71,17 @@ def core_page(db):
         except InvalidSearch:
             st.warning('Consulta de pesquisa inválida.')
     tags = dict(core.list_tags(db, workspace))
+    visible_pages = pages
     if tags:
-        tag = st.selectbox('Filtrar por tag', [''] + list(tags), format_func=lambda x: tags.get(x, 'Todas'))
+        tag = st.selectbox('Filtrar por tag', [''] + list(tags), format_func=lambda x: tags.get(x, 'Todas'), key='kc_tag_filter')
         if tag:
-            for _, title in core.pages_with_tag(db, workspace, tag):
-                st.text(title)
-    if pages:
-        selected = st.selectbox('Páginas', list(pages), format_func=pages.get, key='kc_page')
+            tagged = {identifier for identifier, _ in core.pages_with_tag(db, workspace, tag)}
+            visible_pages = {identifier: label for identifier, label in pages.items() if identifier in tagged}
+    if visible_pages:
+        selected = st.selectbox('Páginas', list(visible_pages), format_func=visible_pages.get, key='kc_page')
         _page_editor(db, workspace, selected, pages)
+    elif pages:
+        st.info('Nenhuma página corresponde à tag selecionada.')
     trash = core.list_pages(db, workspace, trashed=True)
     if trash:
         st.subheader('Lixeira')
@@ -148,11 +156,15 @@ def _associations(db, workspace, selected, pages):
     linked_refs = dict(core.references(db, selected))
     for identifier, title in linked_refs.items():
         st.text(title)
+        st.button('Abrir página referenciada', key='open_ref_' + identifier,
+                  on_click=_open_page, args=(identifier,))
         if st.button('Remover referência', key='unlink_ref_' + identifier):
             _action(lambda: core.unlink_reference(db, selected, identifier))
     st.caption('Backlinks')
-    for _, title in core.references(db, selected, backlinks=True):
+    for identifier, title in core.references(db, selected, backlinks=True):
         st.text(title)
+        st.button('Abrir página de backlink', key='open_backlink_' + identifier,
+                  on_click=_open_page, args=(identifier,))
     options = [identifier for identifier in pages if identifier != selected and identifier not in linked_refs]
     if options:
         target = st.selectbox('Página referenciada', options, format_func=pages.get)
