@@ -1,6 +1,6 @@
 # Configuração
 
-`VILLAZ_DATABASE` aponta para um banco SQLite v3 existente; a aplicação não cria nem migra o banco. O processo precisa ler e gravar no diretório para projetos, documentos, associações e arquivos auxiliares SQLite. Proteja o banco, seus WAL/SHM e o diretório com permissões restritas. A pesquisa de conversas usa conexão somente leitura; o módulo de conhecimento realiza escritas previstas.
+`VILLAZ_DATABASE` aponta para um banco SQLite v4 existente; a aplicação não cria nem migra o banco. O processo precisa ler e gravar no diretório para projetos, documentos, associações e arquivos auxiliares SQLite. Proteja o banco, seus WAL/SHM e o diretório com permissões restritas. A pesquisa de conversas usa conexão somente leitura; o módulo de conhecimento realiza escritas previstas.
 
 A configuração Streamlit do projeto limita a escuta a `127.0.0.1`. Escolha a porta com `--server.port` e ajuste serviço e proxy de forma consistente. Para execução contínua, adapte o [modelo systemd](../deploy/villaz-knowledge.service.example) e siga [Operação](OPERATION.md).
 

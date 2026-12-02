@@ -11,6 +11,7 @@ from villaz_knowledge.queries import InvalidSearch, conversation_paths, open_rea
 from villaz_knowledge.presentation import environment_label, safe_markdown
 from villaz_knowledge.web_knowledge import (conversation_projects_panel, documents_page,
                                              open_domain_database, projects_page)
+from villaz_knowledge.web_core import core_page
 
 
 PAGE_SIZE = 20
@@ -36,7 +37,7 @@ with st.sidebar:
     st.subheader("VillaZ Knowledge")
     st.caption("Seu espaço de conhecimento")
     st.divider()
-    module = st.radio("Navegação", ["Pesquisa", "Projetos", "Documentos"], label_visibility="collapsed")
+    module = st.radio("Navegação", ["Pesquisa", "Projetos", "Documentos", "Páginas"], label_visibility="collapsed", key="navigation")
     st.caption("NAVEGAÇÃO · EM BREVE")
     st.text("Conversas")
     st.text("Decisões")
@@ -52,9 +53,9 @@ if not database:
 if module != "Pesquisa":
     try:
         with closing(open_domain_database(database)) as domain_db:
-            (projects_page if module == "Projetos" else documents_page)(domain_db)
+            {"Projetos": projects_page, "Documentos": documents_page, "Páginas": core_page}[module](domain_db)
     except (OSError, ValueError, LookupError, sqlite3.Error):
-        st.error("Não foi possível abrir o banco v2 existente para gerenciamento.")
+        st.error("Não foi possível abrir o banco existente para gerenciamento.")
     st.stop()
 
 st.subheader("Pesquisa")

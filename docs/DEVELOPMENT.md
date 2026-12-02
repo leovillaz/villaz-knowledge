@@ -7,7 +7,7 @@ Use o ambiente descrito em [Instalação](INSTALLATION.md). Na raiz do projeto, 
 git diff --check
 ```
 
-O ambiente de desenvolvimento usa apenas bancos sintéticos e descartáveis. Bancos novos são v3; para exercitar a evolução, os testes constroem um v2 sintético e chamam explicitamente `migrate_v2_to_v3`. A associação conversa-projeto é manual, muitos-para-muitos e não altera o JSON ou as mensagens importadas.
+O ambiente de desenvolvimento usa apenas bancos sintéticos e descartáveis. Bancos novos são v4; os testes usam fixtures sintéticas e exercitam explicitamente as migrações. A associação conversa-projeto é manual, muitos-para-muitos e não altera o JSON ou as mensagens importadas.
 
 O fluxo recomendado é branch de funcionalidade → pull request → revisão → `main`. Consulte [Processo de release](RELEASE_PROCESS.md) e [Migrações](MIGRATIONS.md) antes de preparar uma atualização futura.
 

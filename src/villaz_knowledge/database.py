@@ -2,7 +2,9 @@
 
 import sqlite3
 
-SCHEMA_VERSION = 3
+from villaz_knowledge.core_schema import create_core_schema, create_default_workspace, migrate_v3_to_v4
+
+SCHEMA_VERSION = 4
 
 DOMAIN_SCHEMA = (
     """CREATE TABLE projects (
@@ -199,7 +201,9 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             connection.execute(statement)
         for statement in CONVERSATION_PROJECT_SCHEMA:
             connection.execute(statement)
-        connection.execute("PRAGMA user_version = 3")
+        create_core_schema(connection)
+        create_default_workspace(connection)
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()
     except Exception:
         if connection.in_transaction:
