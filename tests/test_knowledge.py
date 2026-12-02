@@ -167,8 +167,8 @@ class TestMigration(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT node_id FROM message_search WHERE message_search MATCH 'novapalavra'").fetchone()[0], "n2")
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
-            with closing(open_database(path)):
-                pass
+            with self.assertRaises(ValueError):
+                open_database(path)
 
     def test_migration_failure_is_atomic(self):
         with closing(self.make_v1(":memory:")) as db:

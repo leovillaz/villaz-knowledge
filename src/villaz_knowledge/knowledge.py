@@ -194,6 +194,13 @@ def create_document(connection, title, content, project_id=None):
                            (identifier, title, content, project_id, now, now))
         connection.execute("INSERT INTO document_revisions VALUES (?, 1, ?, ?, ?, 'active', ?)",
                            (identifier, title, content, project_id, now))
+        workspace = connection.execute('SELECT id FROM workspaces ORDER BY created_at, id LIMIT 1').fetchone()
+        if workspace is None:
+            raise ValueError('Workspace padrão não encontrado.')
+        position = connection.execute('SELECT COALESCE(MAX(position) + 1, 0) FROM pages WHERE workspace_id=? AND parent_id IS NULL',
+                                      (workspace[0],)).fetchone()[0]
+        connection.execute('INSERT INTO pages VALUES (?, ?, NULL, ?, ?, ?)',
+                           (identifier, workspace[0], position, now, now))
     return get_document(connection, identifier)
 
 

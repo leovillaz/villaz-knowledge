@@ -21,10 +21,12 @@ def open_domain_database(path):
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Versão incompatível")
         db.execute("PRAGMA foreign_keys=ON")
-        allowed = {"projects", "documents", "document_revisions", "conversation_projects"}
+        allowed = {"projects", "documents", "document_revisions", "conversation_projects", "pages",
+                   "pages_search", "pages_search_content", "pages_search_docsize",
+                   "pages_search_data", "pages_search_idx"}
         def authorizer(action, arg1, arg2, database, trigger):
             if action == sqlite3.SQLITE_PRAGMA:
-                return sqlite3.SQLITE_OK if arg1.lower() == "foreign_keys" and arg2 is None else sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK if arg1.lower() in {"foreign_keys", "data_version"} and arg2 is None else sqlite3.SQLITE_DENY
             if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
                 return sqlite3.SQLITE_OK if arg1 in allowed else sqlite3.SQLITE_DENY
             if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_ALTER_TABLE,
