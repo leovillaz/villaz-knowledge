@@ -7,3 +7,5 @@ As conversas guardam o JSON original e nós consultáveis com relações de pai 
 `conversation_projects` implementa o relacionamento muitos-para-muitos entre conversas e projetos, com chave primária composta, FKs e índice por conversa. O esquema usa `PRAGMA user_version`; abertura de versão incompatível é recusada. As migrações v1 → v2 e v2 → v3 são explícitas e transacionais, não executadas pela interface. Preserve e teste cópias consistentes antes de qualquer migração.
 
 Em implantação LAN: cliente → Caddy (TLS e autenticação) → Streamlit em loopback → SQLite. Não há autenticação embutida, isolamento multiusuário nem criptografia do banco em repouso. Veja [Segurança](SECURITY.md).
+
+DEV e STG usam bancos isolados; STG é homologação sob demanda para alterações críticas e migrações. PRD executa uma release independente do checkout e o indicador visual depende de `VILLAZ_ENV`, não da porta.

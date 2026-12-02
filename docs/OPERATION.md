@@ -19,3 +19,7 @@ journalctl -u villaz-knowledge.service -n 100 --no-pager
 Atenção: ajuste o arquivo de exemplo **antes** de executar a instalação. Use `sudo systemctl stop`, `start` ou `restart villaz-knowledge.service` conforme necessário. Verifique o acesso HTTPS autorizado e confirme que a porta Streamlit não está exposta na rede. Uma resposta HTTP não comprova integridade dos dados nem recuperação de backup. Logs podem conter dados sensíveis.
 
 Para atualizar, faça backup recuperável, teste em cópia isolada, revise dependências e alterações, e só então atualize e reinicie o serviço. A aplicação não migra esquemas automaticamente; nunca substitua o banco em uso ou remova WAL/SHM manualmente.
+
+## Releases independentes
+
+Construa a partir de um commit e use a troca controlada e o rollback de código descritos em [Processo de release](RELEASE_PROCESS.md). Confirme previamente os caminhos reais das unidades e do lock de backup. O procedimento aceita apenas versões de schema compatíveis e não modifica nem restaura o banco. DEV e STG são serviços sob demanda; STG é usado para mudanças críticas ou migrações que exijam homologação adicional.

@@ -33,3 +33,5 @@ gpg --output /caminho/novo-diretorio-privado/restaurado.sqlite3 --decrypt /camin
 ```
 
 Abra a cópia em modo somente leitura e verifique `PRAGMA user_version`, `PRAGMA integrity_check` e `PRAGMA foreign_key_check`; compare também contagens agregadas com os registros esperados. Teste a interface somente em instância isolada apontada para essa cópia. Uma recuperação de produção requer procedimento específico de parada, preservação do estado e tratamento coordenado de WAL/SHM. Não substitua bancos em uso como teste.
+
+A troca de releases coordena o timer e o arquivo `.backup.lock` deste diretório, conforme [Processo de release](RELEASE_PROCESS.md). Não inicie o serviço de backup manualmente durante a janela de troca. O backup interrompido ou com estado de falha exige revisão operacional; a troca não executa nem verifica uma recuperação.

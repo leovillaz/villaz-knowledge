@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from villaz_knowledge.presentation import safe_markdown
+from villaz_knowledge.presentation import environment_label, safe_markdown
 from villaz_knowledge.storage import open_database, save_conversation
 
 try:
@@ -17,6 +17,16 @@ except ImportError:
 
 
 class TestMarkdown(unittest.TestCase):
+    def test_environment_labels_validate_input(self):
+        for value, expected in (("prd", ("PRD — Production", "green")),
+                                ("stg", ("STG — Staging", "orange")),
+                                ("dev", ("DEV — Development", "blue")),
+                                (None, ("Ambiente não identificado", "gray")),
+                                ("PRD", ("Ambiente não identificado", "gray")),
+                                ("<script>", ("Ambiente não identificado", "gray"))):
+            with self.subTest(value=value):
+                self.assertEqual(environment_label(value), expected)
+
     def test_markdown_images_html_and_code(self):
         source = ('# Título\n\n**negrito** [link](https://example.invalid)\n'
                   '![imagem](https://example.invalid/x.png) ![ref][fig]\n'

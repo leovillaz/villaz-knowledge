@@ -9,3 +9,5 @@ Já existem importação de conversas, pesquisa textual, projetos e documentos c
 5. Definir exportação e portabilidade dos dados, preservando estrutura e revisões.
 
 Cada etapa precisa de contrato de dados, regras de integridade e testes antes da implementação.
+
+A Fase 1.5 prioriza operação simples e releases isoladas; STG é sob demanda. A próxima fase é Knowledge Core, sujeita a especificação própria e às pendências em [estado](PROJECT_STATUS.md).

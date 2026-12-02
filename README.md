@@ -38,7 +38,7 @@ O **VillaZ Knowledge** nasce para transformar um histórico de conversas em uma 
 | 🛡️ **Integridade dos dados** | Esquema SQLite versionado, operações transacionais e testes automatizados. |
 | 🔐 **Backups criptografados** | Snapshot consistente do SQLite, criptografia assimétrica GPG e verificação por SHA-256; configuração opcional. |
 
-**Estágio atual:** projeto em desenvolvimento ativo. A vinculação de conversas a projetos, a proveniência de documentos e o registro estruturado de decisões **ainda estão planejados**, não implementados.
+**Estágio atual:** projeto em desenvolvimento ativo. A associação de conversas a projetos está implementada; proveniência de documentos e decisões estruturadas permanecem planejadas.
 
 ## 🏗️ Arquitetura em uma visão
 
@@ -93,7 +93,7 @@ A importação de conversas é **opcional**. Recomenda-se começar com dados sin
 
 | Etapa proposta | Objetivo | Situação |
 | :--- | :--- | :--- |
-| **Associação de conversas** | Relacionar conversas importadas a um ou mais projetos. | ✅ Implementado nesta branch |
+| **Associação de conversas** | Relacionar conversas importadas a um ou mais projetos. | ✅ Implementado |
 | **Proveniência** | Vincular documentos a mensagens e fontes originais. | 📋 Planejado |
 | **Decisões rastreáveis** | Registrar decisões com contexto e referências. | 📋 Planejado |
 | **Navegação integrada** | Pesquisar conversas, documentos e decisões em conjunto. | 📋 Planejado |
