@@ -190,6 +190,10 @@ def create_document(connection, title, content, project_id=None):
         raise ValueError("Conteúdo Markdown inválido.")
     identifier, now = str(uuid4()), _now()
     with _atomic(connection):
+        if project_id is not None:
+            project = connection.execute('SELECT status FROM projects WHERE id=?', (project_id,)).fetchone()
+            if project is not None and project[0] != 'active':
+                raise ValueError('Projeto arquivado não aceita novas associações.')
         connection.execute("INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, 'active', 1)",
                            (identifier, title, content, project_id, now, now))
         connection.execute("INSERT INTO document_revisions VALUES (?, 1, ?, ?, ?, 'active', ?)",
@@ -228,11 +232,25 @@ def update_document(connection, identifier, expected_revision, *, title, content
     if type(expected_revision) is not int or expected_revision < 1:
         raise ValueError("Revisão esperada inválida.")
     with _atomic(connection):
+        # Obter reserva de escrita antes de ler estado usado nas invariantes.
+        connection.execute('UPDATE documents SET revision=revision WHERE 0')
         current = get_document(connection, identifier)
         if current["revision"] != expected_revision:
             raise RevisionConflict("Revisão divergente.")
         project_id = current["project_id"] if project_id is _UNSET else project_id
         status = current["status"] if status is None else status
+        if project_id is not None and project_id != current['project_id']:
+            project = connection.execute('SELECT status FROM projects WHERE id=?', (project_id,)).fetchone()
+            if project is not None and project[0] != 'active':
+                raise ValueError('Projeto arquivado não aceita novas associações.')
+        if current['status'] == 'active' and status == 'trashed':
+            if connection.execute("""SELECT 1 FROM pages p JOIN documents d ON d.id=p.document_id
+                    WHERE p.parent_id=? AND d.status='active' LIMIT 1""", (identifier,)).fetchone():
+                raise ValueError('Página possui filhos ativos.')
+        if current['status'] == 'trashed' and status == 'active':
+            if connection.execute("""SELECT 1 FROM pages p JOIN documents d ON d.id=p.parent_id
+                    WHERE p.document_id=? AND d.status <> 'active'""", (identifier,)).fetchone():
+                raise ValueError('Recupere o pai ou escolha outro destino.')
         values = (title, content, project_id, status)
         if values != tuple(current[key] for key in ("title", "content", "project_id", "status")):
             now, revision = _now(), expected_revision + 1
@@ -247,6 +265,7 @@ def update_document(connection, identifier, expected_revision, *, title, content
 
 def set_document_status(connection, identifier, expected_revision, status):
     with _atomic(connection):
+        connection.execute('UPDATE documents SET revision=revision WHERE 0')
         current = get_document(connection, identifier)
         return update_document(connection, identifier, expected_revision, title=current["title"], content=current["content"],
                                project_id=current["project_id"], status=status)
@@ -254,6 +273,7 @@ def set_document_status(connection, identifier, expected_revision, status):
 
 def restore_revision(connection, identifier, expected_revision, revision):
     with _atomic(connection):
+        connection.execute('UPDATE documents SET revision=revision WHERE 0')
         old = _get(connection, "SELECT * FROM document_revisions WHERE document_id=? AND revision=?", (identifier, revision))
         return update_document(connection, identifier, expected_revision, title=old["title"], content=old["content"],
-                               project_id=old["project_id"], status=old["status"])
+                               project_id=old["project_id"])
