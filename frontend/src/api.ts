@@ -1,9 +1,27 @@
-export interface Health {
-  status: string
-  application: string
-  api_version: string
+export interface Session {
+  csrf_token: string
   schema_version: number
   environment: string
+}
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message)
+  }
+}
+
+let csrfToken = ''
+let sessionVersion = 0
+let onSessionLost: (() => void) | undefined
+
+export function setSession(session: Session | null) {
+  csrfToken = session?.csrf_token ?? ''
+  sessionVersion += 1
+}
+
+export function observeSessionLoss(listener: () => void) {
+  onSessionLost = listener
+  return () => { onSessionLost = undefined }
 }
 
 export interface Workspace {
@@ -64,25 +82,53 @@ export interface SearchResult {
   excerpt: string
 }
 
-async function get<T>(
+export async function request<T>(
   path: string,
+  method = 'GET',
+  body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  const version = sessionVersion
+  const headers = new Headers({ Accept: 'application/json' })
+  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (method !== 'GET' && csrfToken) headers.set('X-VillaZ-CSRF', csrfToken)
+
   const response = await fetch(`/api/v1${path}`, {
+    method,
     signal,
-    headers: { Accept: 'application/json' },
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
 
-  if (!response.ok) {
-    throw new Error(`Falha na API: HTTP ${response.status}`)
-  }
+  if (response.ok && response.status === 204) return undefined as T
+  const data = await response.json().catch(() => null)
 
-  return response.json() as Promise<T>
+  if (!response.ok) {
+    const sessionLost = response.status === 401
+      || (response.status === 403 && response.headers.get('X-VillaZ-Auth-Error') === 'csrf')
+    if (sessionLost && csrfToken && version === sessionVersion && path !== '/auth/login') {
+      setSession(null)
+      onSessionLost?.()
+    }
+    throw new ApiError(response.status, typeof data?.detail === 'string'
+      ? data.detail
+      : `Erro HTTP ${response.status}`)
+  }
+  return data as T
+}
+
+function get<T>(path: string, signal?: AbortSignal) {
+  return request<T>(path, 'GET', undefined, signal)
 }
 
 export const api = {
-  health: (s?: AbortSignal) =>
-    get<Health>('/health', s),
+  login: (password: string) => request<Session>('/auth/login', 'POST', { password }),
+
+  session: (signal?: AbortSignal) => get<Session>('/auth/session', signal),
+
+  logout: () => request<void>('/auth/logout', 'POST'),
 
   workspaces: (s?: AbortSignal) =>
     get<Workspace[]>('/workspaces', s),

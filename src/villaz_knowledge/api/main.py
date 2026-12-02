@@ -6,9 +6,17 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from villaz_knowledge import core, knowledge
+from villaz_knowledge.api.auth import LOGIN_PATH, require_session, require_transport
+from villaz_knowledge.api.auth import router as auth_router
+from villaz_knowledge.api.library import router as library_router
+from villaz_knowledge.api.manage import router as manage_router
+from villaz_knowledge.api.write import router as write_router
 from villaz_knowledge.database import SCHEMA_VERSION
 from villaz_knowledge.queries import InvalidSearch, search_pages
 
@@ -92,33 +100,35 @@ app = FastAPI(
     title="VillaZ Knowledge API",
     description="API REST do Knowledge Core",
     version="0.1.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 
-@app.get("/api/v1/health")
+@app.middleware("http")
+async def prevent_cache(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.scope["path"] == LOGIN_PATH:
+        return JSONResponse({"detail": "Dados de login inválidos."}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.get("/api/v1/health", dependencies=[Depends(require_transport)])
 def health():
-    with database() as connection:
-        connection.execute(
-            "SELECT 1 FROM workspaces LIMIT 1"
-        ).fetchone()
-
-        environment = os.environ.get(
-            "VILLAZ_ENV", ""
-        ).strip().lower()
-
-        if environment not in {"dev", "stg", "prd"}:
-            environment = "unknown"
-
-        return {
-            "status": "ok",
-            "application": "VillaZ Knowledge",
-            "api_version": "v1",
-            "schema_version": SCHEMA_VERSION,
-            "environment": environment,
-        }
+    return {"status": "ok"}
 
 
-@app.get("/api/v1/workspaces")
+knowledge_router = APIRouter(dependencies=[Depends(require_session)])
+
+
+@knowledge_router.get("/api/v1/workspaces")
 def workspaces():
     with database() as connection:
         return [
@@ -128,7 +138,7 @@ def workspaces():
         ]
 
 
-@app.get("/api/v1/workspaces/{workspace_id}/pages")
+@knowledge_router.get("/api/v1/workspaces/{workspace_id}/pages")
 def workspace_pages(workspace_id: str):
     with database() as connection:
         require_workspace(connection, workspace_id)
@@ -146,13 +156,13 @@ def workspace_pages(workspace_id: str):
         ]
 
 
-@app.get("/api/v1/pages/{page_id}")
+@knowledge_router.get("/api/v1/pages/{page_id}")
 def page_details(page_id: str):
     with database() as connection:
         return require_page(connection, page_id)
 
 
-@app.get("/api/v1/pages/{page_id}/tags")
+@knowledge_router.get("/api/v1/pages/{page_id}/tags")
 def page_tags(page_id: str):
     with database() as connection:
         page = require_page(connection, page_id)
@@ -167,7 +177,7 @@ def page_tags(page_id: str):
         ]
 
 
-@app.get("/api/v1/pages/{page_id}/references")
+@knowledge_router.get("/api/v1/pages/{page_id}/references")
 def page_references(page_id: str):
     with database() as connection:
         require_page(connection, page_id)
@@ -190,7 +200,7 @@ def page_references(page_id: str):
         }
 
 
-@app.get("/api/v1/pages/{page_id}/revisions")
+@knowledge_router.get("/api/v1/pages/{page_id}/revisions")
 def page_revisions(page_id: str):
     with database() as connection:
         require_page(connection, page_id)
@@ -199,7 +209,7 @@ def page_revisions(page_id: str):
         )
 
 
-@app.get("/api/v1/pages/{page_id}/conversations")
+@knowledge_router.get("/api/v1/pages/{page_id}/conversations")
 def page_conversations(page_id: str):
     with database() as connection:
         require_page(connection, page_id)
@@ -211,7 +221,7 @@ def page_conversations(page_id: str):
         ]
 
 
-@app.get("/api/v1/search")
+@knowledge_router.get("/api/v1/search")
 def search(
     workspace_id: str,
     q: str = Query(min_length=1, max_length=500),
@@ -240,16 +250,8 @@ def search(
         ]
 
 
-from villaz_knowledge.api.write import router as write_router
-
-app.include_router(write_router)
-
-
-from villaz_knowledge.api.manage import router as manage_router
-
-app.include_router(manage_router)
-
-
-from villaz_knowledge.api.library import router as library_router
-
-app.include_router(library_router)
+knowledge_router.include_router(write_router)
+knowledge_router.include_router(manage_router)
+knowledge_router.include_router(library_router)
+app.include_router(knowledge_router)
+app.include_router(auth_router)

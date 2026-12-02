@@ -6,11 +6,11 @@ import sqlite3
 from contextlib import contextmanager, closing
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from villaz_knowledge import core, knowledge
-from villaz_knowledge.web_knowledge import open_domain_database
+from villaz_knowledge.domain_database import open_domain_database
 
 
 DEV_ROOT = Path(
@@ -18,24 +18,9 @@ DEV_ROOT = Path(
 ).resolve()
 
 
-def require_dev_write(request: Request):
+def require_dev_write():
     if os.environ.get("VILLAZ_ENV") != "dev":
         raise HTTPException(403, "Escrita indisponível neste ambiente.")
-
-    if request.headers.get("X-VillaZ-Write") != "1":
-        raise HTTPException(403, "Cabeçalho de escrita obrigatório.")
-
-    origin = request.headers.get("origin")
-
-    allowed = {
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    }
-
-    if origin is not None and origin not in allowed:
-        raise HTTPException(403, "Origem não autorizada.")
 
 
 router = APIRouter(

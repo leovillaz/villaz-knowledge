@@ -5,8 +5,8 @@ import {
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Page } from './api'
-import { savePage, ApiError } from './mutations'
+import { ApiError, type Page } from './api'
+import { savePage } from './mutations'
 
 type Mode = 'edit' | 'preview' | 'split'
 

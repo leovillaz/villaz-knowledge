@@ -11,7 +11,7 @@ from villaz_knowledge.knowledge import (
     create_project, link_conversation_project, list_project_conversations,
 )
 from villaz_knowledge.storage import open_database, save_conversation
-from villaz_knowledge.web_knowledge import open_domain_database
+from villaz_knowledge.domain_database import open_domain_database
 
 
 class TestConversationProjectIntegrity(unittest.TestCase):

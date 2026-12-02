@@ -2,10 +2,20 @@
 
 O projeto processa dados potencialmente pessoais. Banco SQLite, WAL/SHM, exportações, backups, chaves, certificados privados e credenciais devem permanecer fora do Git. `.gitignore` não remove conteúdo já rastreado ou histórico; audite os commits e referências antes de publicar.
 
-Por padrão, a aplicação escuta em loopback e não implementa autenticação nem controle multiusuário. Para acesso pela rede, utilize proxy HTTPS autenticado, controle os clientes e mantenha Streamlit inacessível diretamente. A pré-visualização desativa HTML ativo e neutraliza imagens remotas conforme a implementação atual; não trate isso como garantia contra todas as formas de conteúdo malicioso. Proteja o sistema operacional e mantenha dependências atualizadas.
+A interface Streamlit escuta em loopback e depende de um proxy HTTPS autenticado para acesso pela rede. Mantenha Streamlit inacessível diretamente. A pré-visualização desativa HTML ativo e neutraliza imagens remotas conforme a implementação atual; não trate isso como garantia contra todas as formas de conteúdo malicioso. Proteja o sistema operacional e mantenha dependências atualizadas.
 
 Backups podem conter todo o histórico e documentos. Use criptografia, armazene a chave privada separadamente e teste a recuperação; TLS não cifra o banco em repouso. Evite publicar logs, capturas de tela ou relatórios que exponham conteúdo.
 
 Não existe canal privado de vulnerabilidades confirmado neste projeto. Até o proprietário definir um, não publique detalhes exploráveis em issues públicas; contate o proprietário por um canal privado previamente combinado.
 
 Não acesse o banco PRD em desenvolvimento ou testes. As pendências de proteção criptográfica de snapshots locais e da unidade de recuperação permanecem abertas; consulte [estado](PROJECT_STATUS.md).
+
+## Administrador da API e do frontend React
+
+A CLI provisiona um único administrador com Argon2id. O SQLite de autenticação guarda o hash da senha, o contador de tentativas e os hashes dos identificadores de sessão. Mantenha esse banco e seus arquivos auxiliares fora do Git.
+
+As sessões expiram após oito horas ou 30 minutos sem atividade na API. O login gera um novo identificador e revoga a sessão anterior apresentada pelo navegador. O logout revoga a sessão no servidor. Após cinco tentativas de login em uma janela de cinco minutos, novas tentativas recebem HTTP 429 até o fim da janela. Um login bem-sucedido zera o contador.
+
+O navegador recebe a sessão em um cookie HttpOnly e SameSite=Strict. Sob HTTPS, o cookie também usa Secure e o prefixo `__Host-`. Operações autenticadas de escrita exigem a origem configurada e o token CSRF da sessão. O login também exige a origem configurada. A API desativa as páginas públicas de documentação e impede o cache das respostas.
+
+Se uma operação detectar uma sessão expirada, o frontend pede nova autenticação e preserva os rascunhos na memória da aba. O logout e o fechamento da aba descartam esse estado. Consulte [Configuração](CONFIGURATION.md) para os requisitos de transporte.

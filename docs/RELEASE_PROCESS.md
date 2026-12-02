@@ -12,6 +12,8 @@ No checkout revisado, como usuário que executa a aplicação, com Python 3.12, 
 
 O script exporta os arquivos do commit, ignora alterações locais, cria venv próprio, instala versões fixadas de `deploy/requirements-lock.txt` e o projeto com o extra `web`, verifica dependências e executa `unittest`. A release só é considerada pronta quando contém `.release-commit`. Não substitui diretórios existentes. O lock fixa versões, não hashes: obtenha pacotes de fonte confiável. Arquivos gerados pelo processo de build e pelo venv não fazem parte do commit.
 
+Os testes REST usam a dependência opcional `api`. O build da release Streamlit executa a suíte do extra `web`; para validar a API, instale os dois extras com o lock da API conforme [Instalação](INSTALLATION.md) e execute a suíte completa.
+
 ## Ativação e rollback
 
 Somente em janela operacional autorizada, com backup recuperável verificado, inspecione a release, a unidade systemd e os caminhos de banco e backup efetivamente configurados. A raiz deve conter `releases/` e o link `current`; ambos os destinos devem ser releases diretas dessa pasta, preparadas e confiáveis. Uma release histórica sem `.release-commit` pode ser restaurada automaticamente após falha; ela não pode ser selecionada posteriormente como destino de rollback por este script e requer procedimento operacional próprio. O arquivo `.backup.lock` deve existir no diretório efetivamente utilizado pelo serviço de backup, com permissões para o usuário do backup. Execute o comando com permissões de systemd e de escrita na raiz:

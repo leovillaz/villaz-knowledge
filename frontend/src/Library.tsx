@@ -1,6 +1,6 @@
 import {
   useEffect, useState,
-  type FormEvent,
+  type FormEvent, type ReactNode,
 } from 'react'
 
 import {
@@ -10,6 +10,7 @@ import {
 
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { request } from './api'
 
 type Project = {
   id: string
@@ -57,40 +58,12 @@ type ConversationList = {
 }
 
 type Props = {
+  active: boolean
+  navigation: ReactNode
   view: 'projects' | 'conversations'
   initialConversation: string
   onOpenPage: (workspace: string, id: string) => void
   onOpenConversation: (id: string) => void
-}
-
-export async function libraryRequest<T>(
-  path: string,
-  method = 'GET',
-  body?: unknown,
-): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-VillaZ-Write': '1',
-    },
-    body: body === undefined
-      ? undefined
-      : JSON.stringify(body),
-  })
-
-  const data = await response.json().catch(() => null)
-
-  if (!response.ok) {
-    throw new Error(
-      typeof data?.detail === 'string'
-        ? data.detail
-        : `Falha na operação: HTTP ${response.status}`
-    )
-  }
-
-  return data as T
 }
 
 const enc = encodeURIComponent
@@ -145,8 +118,9 @@ export default function Library(props: Props) {
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
+    if (!props.active) return
     let live = true
-    libraryRequest<Project[]>('/projects')
+    request<Project[]>('/projects')
       .then(value => {
         if (live) setProjects(value)
       })
@@ -154,9 +128,10 @@ export default function Library(props: Props) {
         if (live) setError(err.message)
       })
     return () => { live = false }
-  }, [refresh])
+  }, [props.active, refresh])
 
   useEffect(() => {
+    if (!props.active) return
     let live = true
 
     if (!projectId) {
@@ -164,7 +139,7 @@ export default function Library(props: Props) {
       return
     }
 
-    libraryRequest<ProjectDetail>(
+    request<ProjectDetail>(
       `/projects/${enc(projectId)}`
     ).then(value => {
       if (live) setProject(value)
@@ -173,9 +148,10 @@ export default function Library(props: Props) {
     })
 
     return () => { live = false }
-  }, [projectId, refresh])
+  }, [props.active, projectId, refresh])
 
   useEffect(() => {
+    if (!props.active) return
     let live = true
 
     const url = activeSearch
@@ -183,7 +159,7 @@ export default function Library(props: Props) {
         new URLSearchParams({ q: activeSearch })
       : `/conversations?offset=${offset}&limit=50`
 
-    libraryRequest<ConversationList | Conversation[]>(url)
+    request<ConversationList | Conversation[]>(url)
       .then(value => {
         if (!live) return
 
@@ -200,16 +176,17 @@ export default function Library(props: Props) {
       })
 
     return () => { live = false }
-  }, [offset, activeSearch, refresh])
+  }, [props.active, offset, activeSearch, refresh])
 
   useEffect(() => {
+    if (!props.active) return
     let live = true
 
     setConversation(null)
 
     if (!conversationId) return
 
-    libraryRequest<ConversationDetail>(
+    request<ConversationDetail>(
       `/conversations/${enc(conversationId)}`
     ).then(value => {
       if (!live) return
@@ -221,7 +198,7 @@ export default function Library(props: Props) {
     })
 
     return () => { live = false }
-  }, [conversationId, refresh])
+  }, [props.active, conversationId, refresh])
 
   async function run(operation: () => Promise<unknown>) {
     if (busy) return
@@ -255,7 +232,7 @@ export default function Library(props: Props) {
     event.preventDefault()
 
     void run(async () => {
-      const result = await libraryRequest<Project>(
+      const result = await request<Project>(
         projectId
           ? `/projects/${enc(projectId)}`
           : '/projects',
@@ -285,6 +262,7 @@ export default function Library(props: Props) {
     <div className="library">
 
       <header className="library-heading">
+        {props.navigation}
         {props.view === 'projects'
           ? <FolderKanban size={30} />
           : <MessageSquare size={30} />}
@@ -430,7 +408,7 @@ export default function Library(props: Props) {
                         : 'Reativar este projeto?'
                     )) return
 
-                    void run(() => libraryRequest(
+                    void run(() => request(
                       `/projects/${enc(currentProject.id)}/status`,
                       'POST',
                       {
@@ -490,7 +468,7 @@ export default function Library(props: Props) {
                     aria-label="Remover associação"
                     disabled={busy}
                     onClick={() => void run(() =>
-                      libraryRequest(
+                      request(
                         `/projects/${enc(projectId)}/conversations/${enc(c.id)}`,
                         'DELETE',
                       )
@@ -525,7 +503,7 @@ export default function Library(props: Props) {
                     className="hud-button primary"
                     disabled={busy || !linkId}
                     onClick={() => void run(async () => {
-                      await libraryRequest(
+                      await request(
                         `/projects/${enc(projectId)}/conversations/${enc(linkId)}`,
                         'POST',
                       )

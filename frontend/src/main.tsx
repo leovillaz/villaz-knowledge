@@ -8,11 +8,11 @@ import '@fontsource/quicksand/600.css'
 import '@fontsource/quicksand/700.css'
 import '@fontsource/jetbrains-mono/400.css'
 
-import App from './App'
+import Authentication from './Authentication'
 import './styles.css'
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <Authentication />
   </React.StrictMode>,
 )

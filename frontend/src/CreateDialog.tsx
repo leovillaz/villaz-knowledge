@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { FolderPlus, FilePlus, X } from 'lucide-react'
-import type { Workspace, Page } from './api'
+import { request, type Workspace, type Page } from './api'
 
 type Props = {
+  active: boolean
   kind: 'workspace' | 'page'
   workspace: string
   workspaceName: string
@@ -24,14 +25,14 @@ export default function CreateDialog(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current
-    if (element && !element.open) element.showModal()
+    if (props.active && element && !element.open) element.showModal()
 
     return () => {
       if (element?.open) element.close()
     }
-  }, [])
+  }, [props.active])
 
   const isWorkspace = props.kind === 'workspace'
 
@@ -43,8 +44,8 @@ export default function CreateDialog(props: Props) {
     setError('')
 
     const endpoint = isWorkspace
-      ? '/api/v1/workspaces'
-      : `/api/v1/workspaces/${encodeURIComponent(props.workspace)}/pages`
+      ? '/workspaces'
+      : `/workspaces/${encodeURIComponent(props.workspace)}/pages`
 
     const body = isWorkspace
       ? { name: name.trim() }
@@ -58,25 +59,7 @@ export default function CreateDialog(props: Props) {
         }
 
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'X-VillaZ-Write': '1',
-        },
-        body: JSON.stringify(body),
-      })
-
-      const data = await response.json().catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(
-          typeof data?.detail === 'string'
-            ? data.detail
-            : `Falha na criação: HTTP ${response.status}`
-        )
-      }
+      const data = await request<Workspace | Page>(endpoint, 'POST', body)
 
       setCreated(true)
 

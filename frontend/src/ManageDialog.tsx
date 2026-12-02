@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageSources from './PageSources'
 import {
   Settings2, X, Trash2, History,
   Tag, Link2, ArrowUp, ArrowDown,
 } from 'lucide-react'
 
-import type {
-  Page, PageNode, Tag as PageTag,
-  References, Revision,
+import {
+  request, type Page, type PageNode, type Tag as PageTag,
+  type References, type Revision,
 } from './api'
 
 type ManagedNode = PageNode & { revision: number }
@@ -20,6 +20,7 @@ type Management = {
 type Tab = 'hierarchy' | 'tags' | 'links' | 'history' | 'trash' | 'sources'
 
 type Props = {
+  active: boolean
   workspace: string
   page: Page | null
   tags: PageTag[]
@@ -27,36 +28,6 @@ type Props = {
   revisions: Revision[]
   onClose: () => void
   onChanged: (preferred?: string) => Promise<void>
-}
-
-async function request<T>(
-  path: string,
-  method = 'GET',
-  body?: unknown,
-): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-VillaZ-Write': '1',
-    },
-    body: body === undefined
-      ? undefined
-      : JSON.stringify(body),
-  })
-
-  const data = await response.json().catch(() => null)
-
-  if (!response.ok) {
-    throw new Error(
-      typeof data?.detail === 'string'
-        ? data.detail
-        : `Falha na operação: HTTP ${response.status}`
-    )
-  }
-
-  return data as T
 }
 
 export default function ManageDialog(props: Props) {
@@ -84,16 +55,17 @@ export default function ManageDialog(props: Props) {
   const pageId = page?.document_id || ''
   const pagePath = `/pages/${encodeURIComponent(pageId)}`
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = modal.current
-    if (element && !element.open) element.showModal()
+    if (props.active && element && !element.open) element.showModal()
 
     return () => {
       if (element?.open) element.close()
     }
-  }, [])
+  }, [props.active])
 
   useEffect(() => {
+    if (!props.active) return
     let cancelled = false
 
     request<Management>(`${workspacePath}/management`)
@@ -105,7 +77,7 @@ export default function ManageDialog(props: Props) {
       })
 
     return () => { cancelled = true }
-  }, [workspacePath])
+  }, [props.active, workspacePath])
 
   const nodes = data?.pages || []
 

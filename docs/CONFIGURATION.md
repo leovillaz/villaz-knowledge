@@ -9,3 +9,11 @@ Para acesso via HTTPS use proxy reverso local com autenticação, por exemplo [C
 O backup automatizado tem uma montagem configurável por `--mount`, mas ainda exige origem e destino abaixo do mesmo ponto de montagem real; consulte [Backup](BACKUP.md).
 
 `VILLAZ_ENV` identifica visualmente o ambiente: `prd` (verde), `stg` (laranja) ou `dev` (azul). Ausência ou qualquer outro valor mostra identificação neutra. Configure a variável na unidade correspondente na próxima implantação, por exemplo `Environment=VILLAZ_ENV=prd`; use `stg` e `dev` nas unidades respectivas. Isso não altera os serviços existentes.
+
+## Autenticação da API REST
+
+- `VILLAZ_AUTH_DATABASE` aponta para o SQLite de autenticação provisionado pela CLI. Use um diretório privado e mantenha o arquivo separado do banco de conhecimento, com permissão `0600` e propriedade do usuário da API.
+- `VILLAZ_AUTH_ORIGIN` contém a origem externa exata do frontend e da API, com esquema, host e porta quando diferente da porta padrão. Use host em minúsculas e omita barra final, caminho e parâmetros. O proxy deve preservar o `Host` externo.
+- `VILLAZ_AUTH_ALLOW_HTTP=1` habilita uma origem HTTP de loopback somente com `VILLAZ_ENV=dev`. Vincule o Uvicorn ao loopback e use `--no-proxy-headers` para esse fluxo. Consulte o exemplo em [Instalação](INSTALLATION.md).
+- Para HTTPS, defina `VILLAZ_AUTH_ORIGIN=https://SEU-HOST` com o host real em minúsculas e deixe `VILLAZ_AUTH_ALLOW_HTTP` ausente ou em `0`. Quando um proxy termina o TLS, encaminhe o esquema e limite a confiança do Uvicorn ao endereço desse proxy com `--proxy-headers --forwarded-allow-ips ENDEREÇO_DO_PROXY`. Hospede o frontend e a API na mesma origem.
+- As rotas que já dependem da conexão de escrita continuam restritas ao DEV e ao diretório DEV configurado no backend.

@@ -971,3 +971,38 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.login-screen {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+  background-image: radial-gradient(#65358b40 .7px, transparent .7px);
+  background-size: 16px 16px;
+}
+
+.login-panel {
+  display: grid;
+  gap: 20px;
+  width: min(100%, 420px);
+  padding: 24px;
+}
+
+.login-panel h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+}
+
+.login-panel form {
+  display: grid;
+  gap: 12px;
+}
+
+.login-panel p {
+  margin: 0;
+}
+
+.sidebar-footer .hud-button {
+  margin-top: 12px;
+}

@@ -3,7 +3,7 @@ import {
   Activity, BookOpen, ChevronDown, ChevronRight,
   FileText, Folder, History, Layers, Link2,
   MessageSquare, Search, ShieldCheck, Tag,
-  ArrowUpRight, AlertCircle, Menu, X,
+  ArrowUpRight, AlertCircle, Menu, X, LogOut,
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -17,7 +17,8 @@ import { Plus } from 'lucide-react'
 
 import {
   api,
-  type Health,
+  ApiError,
+  type Session,
   type Workspace,
   type PageNode,
   type Page,
@@ -138,8 +139,17 @@ function MarkdownContent({ content }: { content: string }) {
   )
 }
 
-export default function App() {
-  const [health, setHealth] = useState<Health | null>(null)
+function loadError(error: unknown, fallback: string) {
+  return error instanceof ApiError && error.status === 403 ? error.message : fallback
+}
+
+export default function App({ session, onLogout, loggingOut, logoutError }: {
+  session: Session | null
+  onLogout: () => void
+  loggingOut: boolean
+  logoutError: string
+}) {
+  const active = session !== null
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspace, setWorkspace] = useState('')
   const [pages, setPages] = useState<PageNode[]>([])
@@ -171,28 +181,25 @@ export default function App() {
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
+    if (!active) return
     const controller = new AbortController()
 
-    Promise.all([
-      api.health(controller.signal),
-      api.workspaces(controller.signal),
-    ]).then(([h, spaces]) => {
-      setHealth(h)
+    api.workspaces(controller.signal).then(spaces => {
       setWorkspaces(spaces)
-      setWorkspace(
-        spaces.find(w => w.name === 'Principal')?.id
+      setWorkspace(current => current
+        || spaces.find(w => w.name === 'Principal')?.id
         || spaces[0]?.id || ''
       )
       if (!spaces.length) setLoading(false)
-    }).catch(() => {
+    }).catch(err => {
       if (!controller.signal.aborted) {
-        setError('Não foi possível conectar à API.')
+        setError(loadError(err, 'Não foi possível conectar à API.'))
         setLoading(false)
       }
     })
 
     return () => controller.abort()
-  }, [])
+  }, [active])
 
   useEffect(() => {
     if (!workspace) return
@@ -215,9 +222,9 @@ export default function App() {
 
       setSelected(root?.id || nodes[0]?.id || '')
       if (!nodes.length) setLoading(false)
-    }).catch(() => {
+    }).catch(err => {
       if (!controller.signal.aborted) {
-        setError('Não foi possível carregar as páginas.')
+        setError(loadError(err, 'Não foi possível carregar as páginas.'))
         setLoading(false)
       }
     })
@@ -252,9 +259,9 @@ export default function App() {
       setRevisions(h)
       setSources(s)
       setLoading(false)
-    }).catch(() => {
+    }).catch(err => {
       if (!controller.signal.aborted) {
-        setError('Não foi possível carregar o conteúdo.')
+        setError(loadError(err, 'Não foi possível carregar o conteúdo.'))
         setLoading(false)
       }
     })
@@ -263,6 +270,7 @@ export default function App() {
   }, [selected, refresh])
 
   useEffect(() => {
+    if (!active) return
     if (!workspace || !query.trim()) {
       setResults([])
       setSearchError('')
@@ -279,9 +287,9 @@ export default function App() {
     const timer = window.setTimeout(() => {
       api.search(workspace, query, controller.signal)
         .then(setResults)
-        .catch(() => {
+        .catch(err => {
           if (!controller.signal.aborted) {
-            setSearchError('Pesquisa inválida ou indisponível.')
+            setSearchError(loadError(err, 'Pesquisa inválida ou indisponível.'))
           }
         })
         .finally(() => {
@@ -293,7 +301,7 @@ export default function App() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [workspace, query])
+  }, [active, workspace, query])
 
   function openConversation(id: string) {
     if (editing) return
@@ -317,6 +325,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (!active) return
     const shortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -326,18 +335,29 @@ export default function App() {
 
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [])
+  }, [active])
 
   const workspaceName =
     workspaces.find(w => w.id === workspace)?.name || 'Workspace'
 
-  const environment = health?.environment.toUpperCase() || 'OFFLINE'
+  const environment = session?.environment.toUpperCase() || 'OFFLINE'
+
+  const mobileMenu = (
+    <button
+      className="mobile-menu"
+      aria-label="Alternar navegação"
+      onClick={() => setSidebar(!sidebar)}
+    >
+      {sidebar ? <X size={20} /> : <Menu size={20} />}
+    </button>
+  )
 
   return (
     <div className="app-shell">
 
       {managing && (
         <ManageDialog
+          active={active}
           workspace={workspace}
           page={page}
           tags={tags}
@@ -378,6 +398,7 @@ export default function App() {
 
       {creating && (
         <CreateDialog
+          active={active}
           kind={creating}
           workspace={workspace}
           workspaceName={workspaceName}
@@ -457,7 +478,7 @@ export default function App() {
             className="section-add"
             aria-label="Criar workspace"
             title="Criar workspace"
-            disabled={editing || !health}
+            disabled={editing || !session}
             onClick={() => setCreating('workspace')}
           >
             <Plus size={17} />
@@ -513,19 +534,27 @@ export default function App() {
         <footer className="sidebar-footer">
           <div className="system-status">
             <Activity size={16} />
-            {health ? 'API CONECTADA' : 'API INDISPONÍVEL'}
+            {session ? 'API CONECTADA' : 'API INDISPONÍVEL'}
           </div>
-          <div className="muted small">LOCAL-FIRST // SQLite {health?.schema_version || '—'}</div>
+          <div className="muted small">LOCAL-FIRST // SQLite {session?.schema_version || '—'}</div>
           <div className="environment">{environment}</div>
+          <button className="hud-button" disabled={loggingOut} onClick={() => {
+            if (!editing || window.confirm('Sair e descartar alterações não salvas?')) onLogout()
+          }}>
+            <LogOut size={15} /> {loggingOut ? 'Saindo…' : 'Sair'}
+          </button>
         </footer>
       </aside>
 
       <main className="main-area">
+        {active && logoutError && <div className="error-panel" role="alert">{logoutError}</div>}
 
         {view !== 'pages' ? (
           <Library
             key={`${view}-${conversationToOpen}`}
+            active={active}
             view={view}
+            navigation={mobileMenu}
             initialConversation={conversationToOpen}
             onOpenConversation={openConversation}
             onOpenPage={(ws, id) => {
@@ -539,13 +568,7 @@ export default function App() {
 
         <header className="topbar">
 
-          <button
-            className="mobile-menu"
-            aria-label="Alternar navegação"
-            onClick={() => setSidebar(!sidebar)}
-          >
-            {sidebar ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          {mobileMenu}
 
           <div className="search-box">
             <Search size={19} />
@@ -572,7 +595,7 @@ export default function App() {
             Gerenciar
           </button>
 
-          <span className={`status-pill ${health ? 'online' : ''}`}>
+          <span className={`status-pill ${session ? 'online' : ''}`}>
             <span className="status-dot" /> {environment}
           </span>
 
@@ -765,7 +788,7 @@ export default function App() {
 
         <footer className="main-footer">
           VILLAZ KNOWLEDGE // CYBER HUD
-          <span>API V1 · SCHEMA {health?.schema_version || '—'}</span>
+          <span>API V1 · SCHEMA {session?.schema_version || '—'}</span>
         </footer>
 
       </main>

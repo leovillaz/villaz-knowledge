@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { libraryRequest } from './Library'
+import { request } from './api'
 import type { Page } from './api'
 
 type Project = {
@@ -42,12 +42,12 @@ export default function PageSources({
     let live = true
 
     Promise.all([
-      libraryRequest<Project[]>('/projects'),
-      libraryRequest<{
+      request<Project[]>('/projects'),
+      request<{
         items: Conversation[]
         total: number
       }>(`/conversations?offset=${offset}&limit=50`),
-      libraryRequest<Conversation[]>(`${path}/conversations`),
+      request<Conversation[]>(`${path}/conversations`),
     ]).then(([p, c, l]) => {
       if (!live) return
 
@@ -110,7 +110,7 @@ export default function PageSources({
         disabled={
           busy || project === (page.project_id || '')
         }
-        onClick={() => void run(() => libraryRequest(
+        onClick={() => void run(() => request(
           `${path}/project`,
           'PATCH',
           {
@@ -130,7 +130,7 @@ export default function PageSources({
           <button
             className="hud-button"
             disabled={busy}
-            onClick={() => void run(() => libraryRequest(
+            onClick={() => void run(() => request(
               `${path}/conversations/${enc(c.id)}`,
               'DELETE',
             ))}
@@ -185,7 +185,7 @@ export default function PageSources({
       <button
         className="hud-button primary"
         disabled={busy || !conversation}
-        onClick={() => void run(() => libraryRequest(
+        onClick={() => void run(() => request(
           `${path}/conversations/${enc(conversation)}`,
           'POST',
         ))}
