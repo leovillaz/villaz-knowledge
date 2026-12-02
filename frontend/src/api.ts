@@ -143,6 +143,15 @@ export const api = {
   pages: (id: string, s?: AbortSignal) =>
     get<PageNode[]>(`/workspaces/${encodeURIComponent(id)}/pages`, s),
 
+  workspaceTags: (id: string, s?: AbortSignal) =>
+    get<Tag[]>(`/workspaces/${encodeURIComponent(id)}/tags`, s),
+
+  pagesByTags: (id: string, tags: string[], s?: AbortSignal) => {
+    const params = new URLSearchParams()
+    tags.forEach(tag => params.append('tag_id', tag))
+    return get<PageNode[]>(`/workspaces/${encodeURIComponent(id)}/pages?${params}`, s)
+  },
+
   page: (id: string, s?: AbortSignal) =>
     get<Page>(`/pages/${encodeURIComponent(id)}`, s),
 

@@ -5,6 +5,7 @@ import sqlite3
 
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -135,11 +136,27 @@ def workspaces():
         ]
 
 
-@knowledge_router.get("/api/v1/workspaces/{workspace_id}/pages")
-def workspace_pages(workspace_id: str):
+@knowledge_router.get("/api/v1/workspaces/{workspace_id}/tags")
+def workspace_tags(workspace_id: str):
     with database() as connection:
         require_workspace(connection, workspace_id)
+        return [{"id": identifier, "name": name}
+                for identifier, name in core.list_tags(connection, workspace_id)]
 
+
+@knowledge_router.get("/api/v1/workspaces/{workspace_id}/pages")
+def workspace_pages(
+    workspace_id: str,
+    tag_id: Annotated[list[str] | None, Query(max_length=50)] = None,
+):
+    with database() as connection:
+        require_workspace(connection, workspace_id)
+        matching = None
+        for tag in dict.fromkeys(tag_id or []):
+            tagged = {identifier for identifier, _ in core.pages_with_tag(connection, workspace_id, tag)}
+            matching = tagged if matching is None else matching & tagged
+            if not matching:
+                return []
         return [
             {
                 "id": identifier,
@@ -150,6 +167,7 @@ def workspace_pages(workspace_id: str):
             }
             for identifier, parent, position, title, status
             in core.list_pages(connection, workspace_id)
+            if matching is None or identifier in matching
         ]
 
 

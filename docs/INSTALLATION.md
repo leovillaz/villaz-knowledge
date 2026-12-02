@@ -74,14 +74,19 @@ Antes de atualizar, faça backup recuperável, leia as alterações e teste a no
 
 ## API autenticada e frontend React
 
-Instale as dependências da API no ambiente virtual. O extra `test` inclui o cliente usado na suíte REST e pode ser omitido na execução da aplicação.
+Para reproduzir a instalação da CI, use Python 3.12 e a versão de Node indicada em `frontend/.nvmrc`. Em um checkout limpo, prepare o ambiente:
 
 ```bash
-.venv/bin/python -m pip install -r deploy/requirements-api-lock.txt -e '.[api,web,test]'
-(cd frontend && npm ci)
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: --no-deps \
+  -r deploy/requirements-lock.txt -r deploy/requirements-api-lock.txt \
+  -r deploy/requirements-test-lock.txt
+.venv/bin/python -m pip install --no-index --no-build-isolation -e '.[web,api,test]'
+.venv/bin/python -m pip check
+(cd frontend && nvm use && npm ci && npm test && npm run build)
 ```
 
-O extra `api` também funciona sozinho. O lock da interface Streamlit fica em `deploy/requirements-lock.txt`, e o lock npm em `frontend/package-lock.json`.
+Se o Node já estiver no PATH, confira a versão com `node --version`. Para API sem Streamlit, em outro ambiente use apenas `requirements-api-lock.txt` e o extra `api`. Para rodar REST nesse ambiente, acrescente `requirements-test-lock.txt` e o extra `test`. O lock `requirements-lock.txt` atende à release Streamlit.
 
 Para DEV, aponte `VILLAZ_DATABASE` para um SQLite v4 **sintético** já inicializado sob `/mnt/DADOS/villaz-knowledge-environments/dev`. Use o caminho real resolvido para o banco e um caminho novo para as credenciais.
 
@@ -103,4 +108,12 @@ Em terminais com o ambiente DEV configurado, inicie a API e o frontend:
 (cd frontend && npm run dev)
 ```
 
-Abra `http://127.0.0.1:5173`. O proxy Vite mantém o cabeçalho `Host` da origem e encaminha `/api` à porta 8000. O endpoint público de liveness é `GET /api/v1/health` na mesma origem e retorna apenas `{"status":"ok"}`. Consulte [Configuração](CONFIGURATION.md) para HTTPS.
+Abra `http://127.0.0.1:5173`. Para desenvolvimento a partir de outra máquina, mantenha API e Vite em loopback na máquina DEV e encaminhe apenas o Vite:
+
+```bash
+ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 usuario@host-dev
+```
+
+Use a mesma URL local no navegador. Se a porta local precisar mudar, ajuste também `VILLAZ_AUTH_ORIGIN` para a origem efetivamente exibida no navegador. O host no comando SSH identifica a máquina DEV, enquanto o host HTTP permanece `127.0.0.1`.
+
+O proxy Vite mantém o cabeçalho `Host` da origem e encaminha `/api` à porta 8000. O endpoint público de liveness é `GET /api/v1/health` na mesma origem e retorna apenas `{"status":"ok"}`. Consulte [Configuração](CONFIGURATION.md) para HTTPS.

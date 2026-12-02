@@ -26,4 +26,12 @@ O mesmo comando, com o caminho da release anterior, faz rollback de código. Reg
 
 O timer é parado, o backup em execução termina sem o lock estar retido e então o mesmo lock do backup é adquirido. A troca do link é atômica; ambos os códigos devem aceitar a versão do banco. Falha após a troca tenta restaurar a release anterior, desde que continue compatível, e verifica sua saúde; falha nessa verificação exige intervenção. O timer é reativado ao sair; uma falha nessa reativação exige intervenção do operador. Nenhum banco é migrado, substituído ou restaurado. Migrações futuras exigem procedimento próprio conforme [Migrações](MIGRATIONS.md).
 
-A execução em produção não ocorreu neste checkpoint. Pull request, merge e implantação são manuais.
+## Homologação final da interface web
+
+- [ ] Concluir revisão do PR, validar as duas suítes em ambiente limpo e conferir o build e a auditoria npm.
+- [ ] Em DEV sintético, verificar login, logout, expiração e preservação de rascunho. Verificar também a árvore filtrada, lixeira, vínculos, pesquisa e a abertura da mensagem no ramo correspondente.
+- [ ] Em STG com SQLite v4 sintético e autenticação isolada, homologar HTTPS real, origem exata, lista explícita de proxies confiáveis, cookies Secure, CSRF, cache e privacidade dos logs. A API restringe as rotas DEV de escrita e acervo de conversas, que devem ser ensaiadas em DEV.
+- [ ] Definir e testar o procedimento independente de backup e recuperação da autenticação, incluindo revogação de sessões.
+- [ ] Antes de qualquer migração real, recuperar e validar um backup do SQLite v3 de PRD. Ensaiar a migração explícita e a reversão em cópias isoladas e aprovar a janela operacional. PRD continua com Streamlit e schema v3 até uma release autorizada.
+
+O script de release documentado acima publica Streamlit. A fase web entregou código, configuração de referência e validação local. A implantação web requer seu procedimento operacional e homologação HTTPS.

@@ -45,6 +45,7 @@ function mockApi(custom?: Handler) {
     if (path === '/auth/logout') return new Response(null, { status: 204 })
     if (path === '/workspaces') return json([{ id: 'workspace', name: 'Principal' }])
     if (path === '/workspaces/workspace/pages') return json(nodes)
+    if (path === '/workspaces/workspace/tags') return json([])
     if (path === '/pages/first') return json(initialPage)
     if (path === '/pages/second') {
       return json({ ...initialPage, document_id: 'second', title: 'Outra página' })
@@ -261,6 +262,128 @@ describe('Sessão e editor', () => {
     await screen.findByRole('heading', { name: createdPage.title })
     expect(mutations(fetchMock, 'POST', '/workspaces/workspace/pages')).toHaveLength(1)
     expect(refreshes).toBe(2)
+  })
+
+  it('filtra por tags mantendo os ancestrais e permite remover ou limpar os filtros', async () => {
+    const child = { ...nodes[0], id: 'child', title: 'Filha encontrada', parent_id: 'first' }
+    const fetchMock = mockApi(path => {
+      if (path === '/workspaces/workspace/tags') return json([{ id: 'a', name: 'Alfa' }, { id: 'b', name: 'Beta' }])
+      if (path === '/workspaces/workspace/pages') return json([...nodes, child])
+      if (path === '/workspaces/workspace/pages?tag_id=a') return json([child])
+      if (path === '/workspaces/workspace/pages?tag_id=a&tag_id=b') return json([])
+    })
+    render(<Authentication />)
+    await signIn()
+    await screen.findByRole('button', { name: 'Outra página' })
+
+    const filter = await screen.findByRole('combobox', { name: 'Filtrar páginas por tag' })
+    fireEvent.change(filter, { target: { value: 'a' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar filtro' }))
+    await screen.findByRole('button', { name: child.title })
+    expect(screen.getByRole('button', { name: initialPage.title })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Outra página' })).toBeNull()
+
+    fireEvent.change(filter, { target: { value: 'b' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar filtro' }))
+    await screen.findByText('Nenhuma página corresponde aos filtros.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remover filtro Beta' }))
+    await screen.findByRole('button', { name: child.title })
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }))
+    expect(screen.getByRole('button', { name: 'Outra página' })).toBeTruthy()
+    expect(mutations(fetchMock, 'GET', '/workspaces/workspace/pages?tag_id=a&tag_id=b')).toHaveLength(1)
+  })
+
+  it('pagina o seletor de projeto, exclui vínculos e ignora uma pesquisa atrasada', async () => {
+    const project = { id: 'p', name: 'Projeto sintético', status: 'active' }
+    const oldSearch = deferred<Response>()
+    let linked = false
+    const fetchMock = mockApi((path, options) => {
+      if (path === '/projects') return json([project])
+      if (path === '/projects/p') return json({
+        project, pages: [], conversations: linked ? [{ id: 'last', title: 'Resultado novo' }] : [],
+      })
+      if (path === '/projects/p/conversations/last' && options.method === 'POST') {
+        linked = true
+        return json({})
+      }
+      if (!path.startsWith('/conversations?')) return
+      const params = new URLSearchParams(path.split('?')[1])
+      expect(params.get('exclude_project_id')).toBe('p')
+      if (linked) return json({ total: 0, items: [] })
+      if (params.get('q') === 'antiga') return oldSearch.promise
+      if (params.get('q') === 'nova') return json({ total: 1, items: [{ id: 'last', title: 'Resultado novo' }] })
+      return json({ total: 51, items: params.get('offset') === '50'
+        ? [{ id: 'second', title: 'Página dois do catálogo' }]
+        : [{ id: 'first', title: 'Opção da primeira página' }] })
+    })
+    render(<Authentication />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Projetos' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Projeto sintético/ }))
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Conversa para associar' })
+    await screen.findByRole('option', { name: 'Opção da primeira página' })
+    fireEvent.change(select, { target: { value: 'first' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await screen.findByRole('option', { name: 'Página dois do catálogo' })
+    expect(select.value).toBe('')
+
+    const input = screen.getByRole('textbox', { name: 'Pesquisar conversas' })
+    fireEvent.change(input, { target: { value: 'antiga' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('q=antiga'))).toBe(true))
+    fireEvent.change(input, { target: { value: 'nova' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Campo da pesquisa de conversas' }), {
+      target: { value: 'content' },
+    })
+    await screen.findByRole('option', { name: 'Resultado novo' })
+    await act(async () => oldSearch.resolve(json({ total: 1, items: [{ id: 'old', title: 'Resposta antiga' }] })))
+    expect(screen.queryByRole('option', { name: 'Resposta antiga' })).toBeNull()
+    fireEvent.change(select, { target: { value: 'last' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Associar conversa' }))
+    await screen.findByText('Nenhum resultado encontrado.')
+    expect(mutations(fetchMock, 'POST', '/projects/p/conversations/last')).toHaveLength(1)
+  })
+
+  it('abre o ramo correto e destaca o nó pesquisado, com fallback para mensagem ausente', async () => {
+    const message = (id: string, text: string) => ({ node_id: id, text_content: text, role: 'user' })
+    const shared = message('shared', 'Mensagem comum')
+    const scroll = vi.fn()
+    Object.assign(HTMLElement.prototype, { scrollIntoView: scroll })
+    mockApi(path => {
+      if (path.startsWith('/conversations/search?')) return json({ total: 3, items: [
+        { id: 'sample', title: 'Exemplo', node_id: 'shared', excerpt: 'Acerto comum' },
+        { id: 'sample', title: 'Exemplo', node_id: 'other', excerpt: 'Acerto alternativo' },
+        { id: 'sample', title: 'Exemplo', node_id: 'missing', excerpt: 'Acerto indisponível' },
+      ] })
+      if (path.startsWith('/conversations?')) return json({ total: 0, items: [] })
+      if (path === '/conversations/sample') return json({
+        id: 'sample', title: 'Exemplo', current_path: 1, projects: [],
+        paths: [[shared, message('other', 'Mensagem alternativa')], [shared, message('current', 'Ramo atual')]],
+      })
+    })
+    render(<Authentication />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversas' }))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Pesquisar conversas' }), {
+      target: { value: 'marcador' },
+    })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Campo da pesquisa de conversas' }), {
+      target: { value: 'content' },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /Acerto comum/ }))
+    const branch = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Ramificação' })
+    await waitFor(() => expect(branch.value).toBe('1'))
+    expect(screen.getByText('Mensagem comum').closest('article')?.classList.contains('message-highlight')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Acerto alternativo/ }))
+    expect(branch.value).toBe('0')
+    expect(screen.getByText('Mensagem alternativa').closest('article')?.getAttribute('aria-current')).toBe('true')
+    expect(scroll).toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Acerto indisponível/ }))
+    expect(branch.value).toBe('1')
+    expect(screen.getByText('A mensagem encontrada está indisponível.')).toBeTruthy()
+    expect(screen.getByText('Ramo atual')).toBeTruthy()
   })
 
   it('neutraliza HTML, imagens remotas e links externos na leitura e na prévia', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { request } from './api'
 import type { Page } from './api'
+import { ConversationPicker } from './ConversationSearch'
 
 type Project = {
   id: string
@@ -15,6 +16,7 @@ type Conversation = {
 
 type Props = {
   page: Page
+  active: boolean
   onChanged: () => Promise<void>
 }
 
@@ -22,47 +24,34 @@ const enc = encodeURIComponent
 
 export default function PageSources({
   page,
+  active,
   onChanged,
 }: Props) {
   const [projects, setProjects] = useState<Project[]>([])
-  const [conversations, setConversations] =
-    useState<Conversation[]>([])
-
   const [linked, setLinked] = useState<Conversation[]>([])
   const [project, setProject] = useState(page.project_id || '')
-  const [conversation, setConversation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [completed, setCompleted] = useState(false)
   const pending = useRef(false)
-  const [offset, setOffset] = useState(0)
-  const [total, setTotal] = useState(0)
 
   const path = `/pages/${enc(page.document_id)}`
 
   useEffect(() => {
-    let live = true
-
+    if (!active) return
+    const controller = new AbortController()
     Promise.all([
-      request<Project[]>('/projects'),
-      request<{
-        items: Conversation[]
-        total: number
-      }>(`/conversations?offset=${offset}&limit=50`),
-      request<Conversation[]>(`${path}/conversations`),
-    ]).then(([p, c, l]) => {
-      if (!live) return
-
-      setProjects(p)
-      setConversations(c.items)
-      setTotal(c.total)
-      setLinked(l)
+      request<Project[]>('/projects', 'GET', undefined, controller.signal),
+      request<Conversation[]>(`${path}/conversations`, 'GET', undefined, controller.signal),
+    ]).then(([available, linked]) => {
+      if (controller.signal.aborted) return
+      setProjects(available)
+      setLinked(linked)
     }).catch(err => {
-      if (live) setError(err.message)
+      if (!controller.signal.aborted) setError(err.message)
     })
-
-    return () => { live = false }
-  }, [path, offset])
+    return () => controller.abort()
+  }, [active, path])
 
   async function run(operation: () => Promise<unknown>) {
     if (pending.current || completed) return
@@ -150,58 +139,14 @@ export default function PageSources({
         </div>
       ))}
 
-      <select
-        className="manage-select"
-        aria-label="Conversa para vincular"
-        value={conversation}
+      <ConversationPicker
+        active={active}
         disabled={busy || completed}
-        onChange={e => setConversation(e.target.value)}
-      >
-        <option value="">Selecionar conversa</option>
-
-        {conversations
-          .filter(c => !linked.some(l => l.id === c.id))
-          .map(c => (
-            <option key={c.id} value={c.id}>
-              {c.title || 'Sem título'}
-            </option>
-          ))}
-      </select>
-
-      <div className="editor-controls">
-        <button
-          className="hud-button"
-          disabled={busy || completed || offset === 0}
-          onClick={() => {
-            setConversation('')
-            setOffset(old => Math.max(0, old - 50))
-          }}
-        >
-          Anterior
-        </button>
-
-        <button
-          className="hud-button"
-          disabled={busy || completed || offset + 50 >= total}
-          onClick={() => {
-            setConversation('')
-            setOffset(old => old + 50)
-          }}
-        >
-          Próxima
-        </button>
-      </div>
-
-      <button
-        className="hud-button primary"
-        disabled={busy || completed || !conversation}
-        onClick={() => void run(() => request(
-          `${path}/conversations/${enc(conversation)}`,
-          'POST',
-        ))}
-      >
-        Vincular conversa
-      </button>
+        excludePage={page.document_id}
+        label="Conversa para vincular"
+        action="Vincular conversa"
+        onSelect={id => void run(() => request(`${path}/conversations/${enc(id)}`, 'POST'))}
+      />
 
       {error && (
         <div className="error-panel" role="alert">{error}</div>

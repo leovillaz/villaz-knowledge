@@ -21,3 +21,6 @@ O navegador recebe a sessão em um cookie HttpOnly e SameSite=Strict. Sob HTTPS,
 A API limita o corpo recebido a 16 KiB no login, 256 KiB nas operações comuns e 24.262.144 bytes na criação e edição de páginas para acomodar Markdown escapado em JSON. O limite vale para corpos com ou sem `Content-Length`. Erros de validação e de SQLite retornam mensagens genéricas que omitem valores recebidos e detalhes internos. Na leitura, na prévia e nas conversas, o React suprime HTML e renderiza imagens e links externos como texto.
 
 Se uma operação detectar uma sessão expirada, o frontend pede nova autenticação e preserva os rascunhos na memória da aba. O logout e o fechamento da aba descartam esse estado. Consulte [Configuração](CONFIGURATION.md) para os requisitos de transporte.
+
+
+O banco de autenticação requer política própria de backup e recuperação, com cópia protegida, teste de restauração isolada e decisão explícita sobre revogação das sessões após recuperar uma cópia. Uma cópia antiga pode conter sessões que já haviam sido revogadas. O administrador local pode acessar o acervo autenticado. A autenticação atual não substitui regras de isolamento multiusuário.

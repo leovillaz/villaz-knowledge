@@ -525,7 +525,9 @@ export default function ManageDialog(props: Props) {
 
             {tab === 'sources' && page && (
               <PageSources
+                key={pageId}
                 page={page}
+                active={props.active}
                 onChanged={async () => {
                   await props.onChanged(pageId)
                   props.onClose()

@@ -10,8 +10,10 @@ Pendências operacionais sem evidência de conclusão:
 - Investigar o erro conhecido de GPG/keyboxd no Windows.
 - Comprovar a validação funcional cruzada dos registros sintéticos DEV e STG.
 
-O workflow GitHub e o script Windows ainda requerem validação nos respectivos ambientes. A aplicação não implementa API/MCP nem módulo de decisões. Veja [roadmap](ROADMAP.md).
+O workflow GitHub e o script Windows ainda requerem validação nos respectivos ambientes. A implementação web oferece API REST. MCP e o módulo de decisões permanecem planejados. Veja [roadmap](ROADMAP.md).
 
 A base inclui importação ChatGPT, pesquisa FTS5, projetos e documentos Markdown com revisões, lixeira e recuperação, interface Streamlit e associação manual muitos-para-muitos de conversas a projetos. O projeto é distribuído sob a [licença MIT](../LICENSE).
 
-Na branch de implementação, o Knowledge Core usa schema v4 e interface Streamlit provisória. Isso não comprova implantação ou migração em produção: as pendências v3 acima continuam abertas.
+A Fase 3 reúne FastAPI e React com schema v4, autenticação local de administrador, filtros de tags e pesquisa de conversas com navegação para a mensagem. A implementação está pronta para revisão de PR e homologação consolidada.
+
+PRD continua usando Streamlit e schema v3. O banco de produção segue na release instalada, sem migração neste checkpoint. A recuperação comprovada do backup de produção é requisito obrigatório antes de qualquer migração real. A homologação HTTPS real e a definição da política de backup e recuperação do banco de autenticação permanecem pendentes. O acesso por administrador é de usuário único, com isolamento multiusuário previsto na Fase 3.5.

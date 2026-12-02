@@ -323,6 +323,58 @@ class ApiRestTests(unittest.TestCase):
         self.call("POST", f"/pages/{page}/conversations/ausente", 404)
         self.call("POST", f"/projects/{project}/conversations/ausente", 404)
 
+    def test_workspace_tags_filter_intersection_excludes_trash_and_other_workspaces(self):
+        other = self.call("POST", "/workspaces", 201, json={"name": "Outro"})["id"]
+        here = f"/workspaces/{self.workspace}"
+        parent = self.page("Contexto")
+        child = self.page("Encontrada", parent=parent)
+        singly = self.page("Uma tag")
+        trashed = self.page("Lixeira", parent=parent)
+        tag_a, tag_b = [self.call("POST", f"{here}/tags", 201, json={"name": name})
+                        for name in ("Alfa", "Beta")]
+        foreign = self.call("POST", f"/workspaces/{other}/tags", 201, json={"name": "Alfa"})
+        self.assertEqual(self.call("GET", f"{here}/tags"), [tag_a, tag_b])
+        for page, tags in ((child, (tag_a, tag_b)), (singly, (tag_a,)), (trashed, (tag_a, tag_b))):
+            for tag in tags:
+                self.call("POST", f"/pages/{page}/tags/{tag['id']}")
+        self.call("POST", f"/pages/{trashed}/trash", json={"expected_revision": 1})
+        results = self.call("GET", f"{here}/pages",
+                            params=[("tag_id", tag_a["id"]), ("tag_id", tag_b["id"])])
+        self.assertEqual([(node["id"], node["parent_id"]) for node in results], [(child, parent)])
+        self.assertEqual(self.call("GET", f"{here}/pages", params={"tag_id": foreign["id"]}), [])
+        self.assertEqual({node["id"] for node in self.call("GET", f"{here}/pages")}, {parent, child, singly})
+        self.call("GET", "/workspaces/ausente/tags", 404)
+
+    def test_conversation_catalog_deduplicates_and_excludes_before_pagination(self):
+        path = "/conversations"
+        page, project = self.page(), self.project()
+        self.call("GET", path, 422, params={"q": '"', "mode": "content"})
+        title = self.call("GET", path, params={"q": "SINTÉTICA", "mode": "title"})
+        self.assertEqual([item["id"] for item in title["items"]], ["sample"])
+
+        # A mesma consulta encontra duas mensagens da mesma conversa.
+        result = self.call("GET", path, params={"q": "resposta OR alternativo", "mode": "content", "limit": 1})
+        self.assertEqual((result["total"], [row["id"] for row in result["items"]]), (1, ["sample"]))
+        for offset in (0, 1):
+            hits = self.call("GET", path + "/search", params={
+                "q": "resposta OR alternativo", "paginated": "true", "limit": 1, "offset": offset,
+            })
+            self.assertEqual(hits["total"], 2)
+            self.assertEqual(len(hits["items"]), 1)
+            if offset == 0:
+                first = hits["items"][0]["node_id"]
+            else:
+                self.assertNotEqual(hits["items"][0]["node_id"], first)
+
+        self.call("POST", f"/pages/{page}/conversations/sample")
+        self.call("POST", f"/projects/{project}/conversations/sample")
+        for exclusion, identifier in (("exclude_page_id", page), ("exclude_project_id", project)):
+            result = self.call("GET", path, params={exclusion: identifier, "limit": 1})
+            self.assertEqual((result["total"], [row["id"] for row in result["items"]]), (1, ["older"]))
+            self.assertEqual(self.call("GET", path, params={
+                exclusion: identifier, "q": "alternativo", "mode": "content",
+            }), {"total": 0, "items": []})
+
     def test_validation_body_limits_headers_and_read_origin(self):
         marker = "Marcador privado sintético"
         invalid = self.call("POST", "/workspaces", 422, json={"name": {"detail": marker}})

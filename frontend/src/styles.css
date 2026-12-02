@@ -1006,3 +1006,54 @@ button:disabled {
 .sidebar-footer .hud-button {
   margin-top: 12px;
 }
+
+.sidebar {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.sidebar-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-inline: 3px;
+}
+
+.sidebar-footer { flex-shrink: 0; }
+.tree-context .tree-label { color: var(--muted); }
+
+.page-tag-filters,
+.conversation-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.page-tag-filters .manage-select,
+.conversation-picker .manage-select { max-width: 100%; }
+
+.conversation-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.conversation-search .search-box { flex: 1 1 15rem; min-width: 0; }
+.conversation-search input { min-width: 0; }
+.conversation-message.message-highlight {
+  outline: 2px solid var(--highlight);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .sidebar.sidebar-open {
+    width: min(280px, 100%);
+    height: calc(100dvh - 64px);
+  }
+}

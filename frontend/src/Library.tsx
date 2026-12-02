@@ -4,26 +4,23 @@ import {
 } from 'react'
 
 import {
-  FolderKanban, MessageSquare, Search,
-  Plus, Archive, ArrowLeft, Save, X, Link2,
+  FolderKanban, MessageSquare,
+  Plus, Archive, ArrowLeft, Save, X,
 } from 'lucide-react'
 
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { request } from './api'
+import {
+  ConversationPicker, ConversationResultsStatus, ConversationSearch, useConversationResults,
+  type Conversation,
+} from './ConversationSearch'
 
 type Project = {
   id: string
   name: string
   description: string | null
   status: 'active' | 'archived'
-}
-
-type Conversation = {
-  id: string
-  title: string | null
-  excerpt?: string
-  node_id?: string
 }
 
 type Message = {
@@ -50,11 +47,6 @@ type ProjectDetail = {
     workspace_id: string
     status: string
   }[]
-}
-
-type ConversationList = {
-  total: number
-  items: Conversation[]
 }
 
 type Props = {
@@ -92,114 +84,86 @@ export default function Library(props: Props) {
   const [projectId, setProjectId] = useState('')
   const [project, setProject] = useState<ProjectDetail | null>(null)
 
-  const [conversations, setConversations] =
-    useState<Conversation[]>([])
-
-  const [total, setTotal] = useState(0)
-  const [offset, setOffset] = useState(0)
-
-  const [conversationId, setConversationId] =
-    useState(props.initialConversation)
-
-  const [conversation, setConversation] =
-    useState<ConversationDetail | null>(null)
-
+  const [target, setTarget] = useState<Conversation | null>(
+    props.initialConversation ? { id: props.initialConversation, title: null } : null,
+  )
+  const conversationId = target?.id ?? ''
+  const [loadedConversation, setConversation] = useState<ConversationDetail | null>(null)
+  const conversation = loadedConversation?.id === conversationId ? loadedConversation : null
+  const [conversationError, setConversationError] = useState('')
+  const [conversationRetry, setConversationRetry] = useState(0)
   const [branch, setBranch] = useState(0)
-  const [search, setSearch] = useState('')
-  const [activeSearch, setActiveSearch] = useState('')
+  const [highlight, setHighlight] = useState<string | null>(null)
+  const [missingMessage, setMissingMessage] = useState(false)
+  const highlightedMessage = useRef<HTMLElement>(null)
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [editing, setEditing] = useState(false)
 
-  const [linkId, setLinkId] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const [refresh, setRefresh] = useState(0)
+  const catalog = useConversationResults({
+    active: props.active && props.view === 'conversations', refresh, messages: true,
+  })
 
   useEffect(() => {
-    if (!props.active) return
-    let live = true
-    request<Project[]>('/projects')
-      .then(value => {
-        if (live) setProjects(value)
-      })
-      .catch(err => {
-        if (live) setError(err.message)
-      })
-    return () => { live = false }
-  }, [props.active, refresh])
-
-  useEffect(() => {
-    if (!props.active) return
-    let live = true
-
-    if (!projectId) {
-      setProject(null)
-      return
-    }
-
-    request<ProjectDetail>(
-      `/projects/${enc(projectId)}`
-    ).then(value => {
-      if (live) setProject(value)
+    if (!props.active || props.view !== 'projects') return
+    const controller = new AbortController()
+    request<Project[]>('/projects', 'GET', undefined, controller.signal).then(value => {
+      if (!controller.signal.aborted) setProjects(value)
     }).catch(err => {
-      if (live) setError(err.message)
+      if (!controller.signal.aborted) setError(err.message)
     })
+    return () => controller.abort()
+  }, [props.active, props.view, refresh])
 
-    return () => { live = false }
+  useEffect(() => {
+    if (!props.active || !projectId) return
+    const controller = new AbortController()
+    request<ProjectDetail>(`/projects/${enc(projectId)}`, 'GET', undefined, controller.signal)
+      .then(value => {
+        if (!controller.signal.aborted) setProject(value)
+      }).catch(err => {
+        if (!controller.signal.aborted) setError(err.message)
+      })
+    return () => controller.abort()
   }, [props.active, projectId, refresh])
 
   useEffect(() => {
-    if (!props.active) return
-    let live = true
-
-    const url = activeSearch
-      ? '/conversations/search?' +
-        new URLSearchParams({ q: activeSearch })
-      : `/conversations?offset=${offset}&limit=50`
-
-    request<ConversationList | Conversation[]>(url)
+    if (!props.active || !conversationId) return
+    const controller = new AbortController()
+    setConversationError('')
+    request<ConversationDetail>(`/conversations/${enc(conversationId)}`, 'GET', undefined, controller.signal)
       .then(value => {
-        if (!live) return
-
-        if (Array.isArray(value)) {
-          setConversations(value)
-          setTotal(value.length)
-        } else {
-          setConversations(value.items)
-          setTotal(value.total)
-        }
+        if (!controller.signal.aborted) setConversation(value)
+      }).catch(err => {
+        if (!controller.signal.aborted) setConversationError(err.message)
       })
-      .catch(err => {
-        if (live) setError(err.message)
-      })
-
-    return () => { live = false }
-  }, [props.active, offset, activeSearch, refresh])
+    return () => controller.abort()
+  }, [props.active, conversationId, conversationRetry])
 
   useEffect(() => {
-    if (!props.active) return
-    let live = true
+    if (!conversation) return
+    const current = conversation.paths[conversation.current_path] ? conversation.current_path : 0
+    const node = target?.node_id
+    const contains = (path: Message[]) => path.some(message => message.node_id === node && message.text_content)
+    const match = node
+      ? (contains(conversation.paths[current] ?? []) ? current : conversation.paths.findIndex(contains))
+      : -1
+    setBranch(match >= 0 ? match : current)
+    setHighlight(match >= 0 && node ? node : null)
+    setMissingMessage(Boolean(node && match < 0))
+  }, [conversation, target])
 
-    setConversation(null)
-
-    if (!conversationId) return
-
-    request<ConversationDetail>(
-      `/conversations/${enc(conversationId)}`
-    ).then(value => {
-      if (!live) return
-
-      setConversation(value)
-      setBranch(value.current_path)
-    }).catch(err => {
-      if (live) setError(err.message)
-    })
-
-    return () => { live = false }
-  }, [props.active, conversationId, refresh])
+  useEffect(() => {
+    if (!highlight) return
+    highlightedMessage.current?.scrollIntoView?.({ block: 'center' })
+    const timer = window.setTimeout(() => setHighlight(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [highlight, branch, target])
 
   async function run(operation: () => Promise<unknown>) {
     if (pending.current) return
@@ -252,14 +216,8 @@ export default function Library(props: Props) {
     })
   }
 
-  function doSearch(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    setOffset(0)
-    setActiveSearch(search.trim())
-  }
-
-  const currentProject = project?.project
+  const shownProject = project?.project.id === projectId ? project : null
+  const currentProject = shownProject?.project
   const path = conversation?.paths[branch] || []
 
   return (
@@ -364,7 +322,7 @@ export default function Library(props: Props) {
                   key={p.id}
                   onClick={() => {
                     setProjectId(p.id)
-                    setLinkId('')
+                    setError('')
                   }}
                 >
                   <FolderKanban size={25} />
@@ -389,7 +347,7 @@ export default function Library(props: Props) {
             </div>
           )}
 
-          {!editing && currentProject && (
+          {!editing && shownProject && currentProject && (
             <section className="hud-panel library-form">
               <div className="library-heading">
                 <h2>{currentProject.name}</h2>
@@ -437,7 +395,7 @@ export default function Library(props: Props) {
 
               <h3>Páginas associadas</h3>
 
-              {project.pages.map(p => (
+              {shownProject.pages.map(p => (
                 <button
                   className="manage-item"
                   key={p.id}
@@ -451,13 +409,13 @@ export default function Library(props: Props) {
                 </button>
               ))}
 
-              {!project.pages.length && (
+              {!shownProject.pages.length && (
                 <p className="muted">Nenhuma página vinculada.</p>
               )}
 
               <h3>Conversas associadas</h3>
 
-              {project.conversations.map(c => (
+              {shownProject.conversations.map(c => (
                 <div className="manage-item" key={c.id}>
                   <button
                     onClick={() =>
@@ -484,39 +442,18 @@ export default function Library(props: Props) {
               ))}
 
               {currentProject.status === 'active' && (
-                <>
-                  <select
-                    className="manage-select"
-                    aria-label="Conversa para associar"
-                    value={linkId}
-                    onChange={e => setLinkId(e.target.value)}
-                  >
-                    <option value="">Selecionar conversa</option>
-                    {conversations
-                      .filter(c => !project.conversations.some(
-                        linked => linked.id === c.id
-                      ))
-                      .map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.title || 'Sem título'}
-                        </option>
-                      ))}
-                  </select>
-
-                  <button
-                    className="hud-button primary"
-                    disabled={busy || !linkId}
-                    onClick={() => void run(async () => {
-                      await request(
-                        `/projects/${enc(projectId)}/conversations/${enc(linkId)}`,
-                        'POST',
-                      )
-                      setLinkId('')
-                    })}
-                  >
-                    <Link2 size={15} /> Associar conversa
-                  </button>
-                </>
+                <ConversationPicker
+                  key={currentProject.id}
+                  active={props.active}
+                  disabled={busy}
+                  refresh={refresh}
+                  excludeProject={currentProject.id}
+                  label="Conversa para associar"
+                  action="Associar conversa"
+                  onSelect={id => void run(() => request(
+                    `/projects/${enc(currentProject.id)}/conversations/${enc(id)}`, 'POST',
+                  ))}
+                />
               )}
             </section>
           )}
@@ -525,75 +462,37 @@ export default function Library(props: Props) {
 
       {props.view === 'conversations' && (
         <>
-          <form className="search-box" onSubmit={doSearch}>
-            <Search size={18} />
-
-            <input
-              aria-label="Pesquisar mensagens"
-              placeholder="Pesquisar no acervo de conversas..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-
-            <button className="hud-button">Pesquisar</button>
-
-            {activeSearch && (
-              <button
-                type="button"
-                aria-label="Limpar pesquisa"
-                onClick={() => {
-                  setSearch('')
-                  setActiveSearch('')
-                  setOffset(0)
-                }}
-              >
-                <X size={16} />
-              </button>
-            )}
-          </form>
+          <ConversationSearch onSearch={catalog.search} />
 
           <div className="conversation-grid">
             <section className="hud-panel">
               <header className="panel-heading">
-                ACERVO // {total} REGISTROS
+                ACERVO // {catalog.total} REGISTROS
               </header>
 
               <div className="panel-body">
-                {conversations.map((c, index) => (
+                {catalog.items.map(c => (
                   <button
                     className={`search-result ${
-                      conversationId === c.id
+                      conversationId === c.id && target?.node_id === c.node_id
                         ? 'active-revision'
                         : ''
                     }`}
-                    key={`${c.id}-${c.node_id || index}`}
-                    onClick={() => setConversationId(c.id)}
+                    key={JSON.stringify([c.id, c.node_id])}
+                    onClick={() => {
+                      setHighlight(null)
+                      setMissingMessage(false)
+                      if (conversationError && c.id === conversationId) setConversationRetry(old => old + 1)
+                      setConversationError('')
+                      setTarget({ ...c })
+                    }}
                   >
                     <strong>{c.title || 'Sem título'}</strong>
                     {c.excerpt && <span>{c.excerpt}</span>}
                   </button>
                 ))}
 
-                {!activeSearch && (
-                  <div className="editor-controls">
-                    <button
-                      className="hud-button"
-                      disabled={offset === 0}
-                      onClick={() =>
-                        setOffset(old => Math.max(0, old - 50))
-                      }
-                    >
-                      Anterior
-                    </button>
-                    <button
-                      className="hud-button"
-                      disabled={offset + 50 >= total}
-                      onClick={() => setOffset(old => old + 50)}
-                    >
-                      Próxima
-                    </button>
-                  </div>
-                )}
+                <ConversationResultsStatus catalog={catalog} />
               </div>
             </section>
 
@@ -607,7 +506,10 @@ export default function Library(props: Props) {
                 <div className="library-form">
                   <button
                     className="hud-button"
-                    onClick={() => setConversationId('')}
+                    onClick={() => {
+                      setTarget(null)
+                      setConversation(null)
+                    }}
                   >
                     <ArrowLeft size={15} /> Fechar conversa
                   </button>
@@ -619,9 +521,10 @@ export default function Library(props: Props) {
                       className="manage-select"
                       aria-label="Ramificação"
                       value={branch}
-                      onChange={e =>
+                      onChange={e => {
+                        setHighlight(null)
                         setBranch(Number(e.target.value))
-                      }
+                      }}
                     >
                       {conversation.paths.map((_, i) => (
                         <option key={i} value={i}>
@@ -644,15 +547,16 @@ export default function Library(props: Props) {
                     </div>
                   )}
 
+                  {missingMessage && <p role="status" className="muted">A mensagem encontrada está indisponível.</p>}
                   {path
                     .filter(m => m.text_content)
                     .map(message => (
                       <article
                         className={`conversation-message ${
-                          message.role === 'user'
-                            ? 'user-message'
-                            : ''
-                        }`}
+                          message.role === 'user' ? 'user-message' : ''
+                        } ${highlight === message.node_id ? 'message-highlight' : ''}`}
+                        ref={highlight === message.node_id ? highlightedMessage : undefined}
+                        aria-current={highlight === message.node_id ? 'true' : undefined}
                         key={message.node_id}
                       >
                         <div className="message-role">
@@ -674,8 +578,8 @@ export default function Library(props: Props) {
                   </span>
                 </div>
               ) : (
-                <div className="panel-body muted">
-                  Selecione uma conversa para visualizar.
+                <div className="panel-body muted" role={conversationError ? 'alert' : 'status'}>
+                  {conversationError || (conversationId ? 'Carregando conversa…' : 'Selecione uma conversa para visualizar.')}
                 </div>
               )}
             </section>

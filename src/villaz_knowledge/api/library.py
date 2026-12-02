@@ -121,27 +121,28 @@ def page_project(page_id: str, body: PageProject):
 def conversations(
     offset: int = Query(default=0, ge=0, le=2**63 - 1),
     limit: int = Query(default=50, ge=1, le=100),
+    q: str = Query(default="", max_length=500),
+    mode: Literal["title", "content"] = "title",
+    exclude_page_id: str | None = None,
+    exclude_project_id: str | None = None,
 ):
     with writable_database(snapshot=True) as db:
-        total = db.execute(
-            "SELECT count(*) FROM conversations"
-        ).fetchone()[0]
-
+        if exclude_page_id is not None:
+            active_page(db, exclude_page_id)
+        if exclude_project_id is not None:
+            knowledge.get_project(db, exclude_project_id)
+        try:
+            total, rows = queries.conversation_catalog(
+                db, query=q.strip(), mode=mode, offset=offset, limit=limit,
+                exclude_page=exclude_page_id, exclude_project=exclude_project_id,
+            )
+        except queries.InvalidSearch:
+            raise HTTPException(422, "Consulta de pesquisa inválida.") from None
         return {
             "total": total,
             "items": [
-                {
-                    "id": row[0],
-                    "title": row[1],
-                    "created_at": row[2],
-                    "updated_at": row[3],
-                }
-                for row in db.execute("""
-                    SELECT id, title, created_at, updated_at
-                    FROM conversations
-                    ORDER BY updated_at DESC, id
-                    LIMIT ? OFFSET ?
-                """, (limit, offset))
+                {"id": identifier, "title": title, "created_at": created, "updated_at": updated}
+                for identifier, title, created, updated in rows
             ],
         }
 
@@ -150,24 +151,20 @@ def conversations(
 def search_conversations(
     q: str = Query(min_length=1, max_length=500),
     limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    paginated: bool = False,
 ):
     with writable_database(snapshot=True) as db:
         try:
-            rows = queries.search_messages(db, q, limit)
+            items = [
+                {"id": identifier, "title": title, "node_id": node, "excerpt": excerpt}
+                for identifier, title, node, excerpt in queries.search_messages(db, q, limit, offset=offset)
+            ]
+            if paginated:
+                return {"total": queries.message_match_count(db, q), "items": items}
+            return items
         except queries.InvalidSearch:
-            raise HTTPException(
-                422, "Consulta de pesquisa inválida."
-            ) from None
-
-        return [
-            {
-                "id": row[0],
-                "title": row[1],
-                "node_id": row[2],
-                "excerpt": row[3],
-            }
-            for row in rows
-        ]
+            raise HTTPException(422, "Consulta de pesquisa inválida.") from None
 
 
 @router.get("/conversations/{conversation_id}")

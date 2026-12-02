@@ -15,6 +15,8 @@ O fluxo recomendado é branch de funcionalidade → pull request → revisão �
 
 Os testes usam dados sintéticos e diretórios temporários; testes de backup requerem GnuPG. Execute-os com ambiente que permita subprocessos locais. A interface requer o extra `web`. Não use exportações, banco de produção nem credenciais reais em testes ou capturas de tela.
 
-O workflow em [.github/workflows/tests.yml](../.github/workflows/tests.yml) prepara Python 3.12 e executa a suíte em Ubuntu; sua execução no GitHub ainda não foi confirmada. Preserve compatibilidade com o esquema e valide migrações apenas em bancos sintéticos. Consulte [Arquitetura](ARCHITECTURE.md) e [Contribuição](../CONTRIBUTING.md).
+O workflow [Testes](../.github/workflows/tests.yml) instala os três locks Python e executa a suíte completa, inclusive Streamlit e REST. O job frontend lê `frontend/.nvmrc` e executa `npm ci`, Vitest e o build TypeScript/Vite. Os testes usam fixtures sintéticas. A validação local replica os comandos da CI, cuja execução remota depende de publicação. Para rodar apenas REST, use `.venv/bin/python -m unittest discover -s tests -p test_api_rest.py`.
+
+As dependências de teste e as ferramentas de build são fixadas nos locks. Verifique `npm audit` durante a validação. Os locks Python fixam versões e usam wheels disponíveis para a plataforma, com verificação de compatibilidade via `pip check`.
 
 Defina `VILLAZ_ENV=dev` na execução local e `VILLAZ_ENV=stg` na homologação sob demanda. Nunca acesse o banco PRD no desenvolvimento ou nos testes.

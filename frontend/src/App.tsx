@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity, BookOpen, ChevronDown, ChevronRight,
   FileText, Folder, History, Layers, Link2,
@@ -56,6 +56,7 @@ function Tree({
   onSelect,
   depth = 0,
   ancestors = [],
+  matching,
 }: {
   nodes: PageNode[]
   parent?: string | null
@@ -63,6 +64,7 @@ function Tree({
   onSelect: (id: string) => void
   depth?: number
   ancestors?: string[]
+  matching?: Set<string>
 }) {
   const [collapsed, setCollapsed] = useState<string[]>([])
 
@@ -74,15 +76,15 @@ function Tree({
     <>
       {children.map(node => {
         const hasChildren = nodes.some(n => n.parent_id === node.id)
-        const open = !collapsed.includes(node.id)
+        const open = matching !== undefined || !collapsed.includes(node.id)
 
         return (
           <div key={node.id}>
             <div
-              className={`tree-row ${selected === node.id ? 'selected' : ''}`}
+              className={`tree-row ${selected === node.id ? 'selected' : ''} ${matching && !matching.has(node.id) ? 'tree-context' : ''}`}
               style={{ paddingLeft: 8 + Math.min(depth, 12) * 14 }}
             >
-              {hasChildren ? (
+              {hasChildren && !matching ? (
                 <button
                   className="tree-toggle"
                   aria-label={open ? 'Recolher' : 'Expandir'}
@@ -113,6 +115,7 @@ function Tree({
                 onSelect={onSelect}
                 depth={depth + 1}
                 ancestors={[...ancestors, node.id]}
+                matching={matching}
               />
             )}
           </div>
@@ -120,6 +123,19 @@ function Tree({
       })}
     </>
   )
+}
+
+function withAncestors(pages: PageNode[], matching: Set<string>) {
+  const byId = new Map(pages.map(page => [page.id, page]))
+  const visible = new Set(matching)
+  for (const id of matching) {
+    let parent = byId.get(id)?.parent_id
+    while (parent && !visible.has(parent)) {
+      visible.add(parent)
+      parent = byId.get(parent)?.parent_id
+    }
+  }
+  return pages.filter(page => visible.has(page.id))
 }
 
 function MarkdownContent({ content }: { content: string }) {
@@ -179,6 +195,15 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [creating, setCreating] =
     useState<'workspace' | 'page' | null>(null)
   const [refresh, setRefresh] = useState(0)
+  const [tagRefresh, setTagRefresh] = useState(0)
+  const [workspaceTags, setWorkspaceTags] = useState<PageTag[]>([])
+  const [tagError, setTagError] = useState('')
+  const [tagIds, setTagIds] = useState<string[]>([])
+  const [tagToAdd, setTagToAdd] = useState('')
+  const [tagMatches, setTagMatches] = useState<{ key: string; ids: Set<string> }>()
+  const [filterError, setFilterError] = useState('')
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const filterKey = JSON.stringify([workspace, tagIds, tagRefresh])
 
   useEffect(() => {
     if (!active) return
@@ -210,6 +235,10 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     setError('')
     setLoading(true)
     setResults([])
+    setWorkspaceTags([])
+    setTagIds([])
+    setTagToAdd('')
+    setTagError('')
   }, [workspace])
 
   useEffect(() => {
@@ -312,10 +341,38 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     }
   }, [active, workspace, query])
 
+  useEffect(() => {
+    if (!active || !workspace) return
+    const controller = new AbortController()
+    setTagError('')
+    api.workspaceTags(workspace, controller.signal).then(items => {
+      if (controller.signal.aborted) return
+      setWorkspaceTags(items)
+      setTagIds(current => current.every(id => items.some(tag => tag.id === id))
+        ? current : current.filter(id => items.some(tag => tag.id === id)))
+    }).catch(err => {
+      if (!controller.signal.aborted) setTagError(loadError(err, 'Não foi possível carregar as tags.'))
+    })
+    return () => controller.abort()
+  }, [active, workspace, tagRefresh])
+
+  useEffect(() => {
+    setFilterError('')
+    if (!active || !workspace || tagIds.length === 0) return
+    const controller = new AbortController()
+    api.pagesByTags(workspace, tagIds, controller.signal).then(items => {
+      if (!controller.signal.aborted) setTagMatches({ key: filterKey, ids: new Set(items.map(item => item.id)) })
+    }).catch(err => {
+      if (!controller.signal.aborted) setFilterError(loadError(err, 'Não foi possível filtrar as páginas.'))
+    })
+    return () => controller.abort()
+  }, [active, workspace, tagIds, filterKey])
+
   function openConversation(id: string) {
     if (editing) return
     setConversationToOpen(id)
     setView('conversations')
+    setSidebar(false)
   }
 
   useEffect(() => {
@@ -354,13 +411,18 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
   const mobileMenu = (
     <button
+      ref={menuButton}
       className="mobile-menu"
       aria-label="Alternar navegação"
+      aria-expanded={sidebar}
+      aria-controls="app-sidebar"
       onClick={() => setSidebar(!sidebar)}
     >
       {sidebar ? <X size={20} /> : <Menu size={20} />}
     </button>
   )
+
+  const matching = tagIds.length && tagMatches?.key === filterKey ? tagMatches.ids : undefined
 
   return (
     <div className="app-shell">
@@ -378,6 +440,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             const nodes = await api.pages(workspace)
 
             setPages(nodes)
+            setTagRefresh(old => old + 1)
             setRevision(null)
             setQuery('')
 
@@ -431,8 +494,14 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         />
       )}
 
-      <aside className={`sidebar ${sidebar ? 'sidebar-open' : ''}`}>
-
+      <aside id="app-sidebar" className={`sidebar ${sidebar ? 'sidebar-open' : ''}`}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && sidebar) {
+            setSidebar(false)
+            menuButton.current?.focus()
+          }
+        }}>
+        <div className="sidebar-content">
         <div className="brand">
           {!logoFailed && (
             <img
@@ -455,7 +524,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           <button
             className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
             disabled={editing}
-            onClick={() => setView('pages')}
+            onClick={() => { setView('pages'); setSidebar(false) }}
           >
             <BookOpen size={17} /> Páginas
           </button>
@@ -463,7 +532,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           <button
             className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
             disabled={editing}
-            onClick={() => setView('projects')}
+            onClick={() => { setView('projects'); setSidebar(false) }}
           >
             <FolderKanban size={17} /> Projetos
           </button>
@@ -474,6 +543,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             onClick={() => {
               setConversationToOpen('')
               setView('conversations')
+              setSidebar(false)
             }}
           >
             <MessageSquare size={17} /> Conversas
@@ -505,6 +575,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                 setQuery('')
                 setView('pages')
                 setWorkspace(w.id)
+                setSidebar(false)
               }}
             >
               <Folder size={17} />
@@ -528,18 +599,61 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           </button>
         </div>
 
+        {(workspaceTags.length > 0 || tagIds.length > 0) && (
+          <div className="page-tag-filters">
+            <select aria-label="Filtrar páginas por tag" className="manage-select"
+              value={tagToAdd} disabled={editing || tagIds.length === 50}
+              onChange={event => setTagToAdd(event.target.value)}>
+              <option value="">Selecionar tag</option>
+              {workspaceTags.filter(tag => !tagIds.includes(tag.id)).map(tag =>
+                <option key={tag.id} value={tag.id}>{tag.name}</option>
+              )}
+            </select>
+            <button className="hud-button" disabled={editing || !tagToAdd || tagIds.length === 50}
+              onClick={() => {
+                setTagIds(current => [...current, tagToAdd])
+                setTagToAdd('')
+              }}>Adicionar filtro</button>
+            {tagIds.length > 0 && (
+              <div className="tag-list">
+                {workspaceTags.filter(tag => tagIds.includes(tag.id)).map(tag => (
+                  <button className="tag" key={tag.id} aria-label={`Remover filtro ${tag.name}`}
+                    disabled={editing} onClick={() => setTagIds(current => current.filter(id => id !== tag.id))}>
+                    {tag.name} <X size={12} />
+                  </button>
+                ))}
+                <button className="hud-button" disabled={editing} onClick={() => setTagIds([])}>Limpar filtros</button>
+              </div>
+            )}
+          </div>
+        )}
+        {(tagError || filterError) && (
+          <p className="muted small" role="alert">
+            {tagError || filterError}{' '}
+            <button className="text-button" onClick={() => setTagRefresh(old => old + 1)}>Tentar novamente</button>
+          </p>
+        )}
         <nav className="tree" aria-label="Árvore de páginas">
-          <Tree
-            key={workspace}
-            nodes={pages}
-            selected={selected}
-            onSelect={selectPage}
-          />
-
-          {!pages.length && !loading && (
+          {(tagIds.length === 0 || matching) && (
+            <Tree
+              key={workspace}
+              nodes={matching ? withAncestors(pages, matching) : pages}
+              selected={selected}
+              onSelect={selectPage}
+              matching={matching}
+            />
+          )}
+          {!!tagIds.length && !matching && !filterError && (
+            <p className="muted small" role="status">Filtrando páginas…</p>
+          )}
+          {matching?.size === 0 && (
+            <p className="muted small" role="status">Nenhuma página corresponde aos filtros.</p>
+          )}
+          {!tagIds.length && !pages.length && !loading && (
             <p className="muted small">Nenhuma página neste workspace.</p>
           )}
         </nav>
+        </div>
 
         <footer className="sidebar-footer">
           <div className="system-status">
