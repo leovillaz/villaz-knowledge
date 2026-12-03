@@ -386,6 +386,22 @@ h1 {
 
 .document-panel { min-height: 480px; }
 
+.revision-preview-heading,
+.revision-preview-actions {
+  flex-wrap: wrap;
+}
+
+.revision-preview-title,
+.revision-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.revision-preview-actions {
+  margin-inline-start: auto;
+}
+
 .markdown-content {
   min-height: 360px;
   padding: 28px 32px;

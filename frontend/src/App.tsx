@@ -13,6 +13,7 @@ import ManageDialog, { type Tab } from './ManageDialog'
 import ContextMenu from './ContextMenu'
 import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
 import Library from './Library'
+import { confirmRevisionRestore, restorePageRevision } from './mutations'
 import { FolderKanban } from 'lucide-react'
 import { Plus } from 'lucide-react'
 
@@ -55,6 +56,7 @@ function Tree({
   parent = null,
   selected,
   onSelect,
+  selectionDisabled,
   depth = 0,
   ancestors = [],
   matching,
@@ -64,6 +66,7 @@ function Tree({
   parent?: string | null
   selected: string
   onSelect: (id: string) => void
+  selectionDisabled: boolean
   depth?: number
   ancestors?: string[]
   matching?: Set<string>
@@ -102,6 +105,7 @@ function Tree({
 
               <button
                 className="tree-label"
+                disabled={selectionDisabled}
                 onClick={() => onSelect(node.id)}
                 title={node.title}
               >
@@ -117,6 +121,7 @@ function Tree({
                 parent={node.id}
                 selected={selected}
                 onSelect={onSelect}
+                selectionDisabled={selectionDisabled}
                 depth={depth + 1}
                 ancestors={[...ancestors, node.id]}
                 matching={matching}
@@ -183,6 +188,9 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [revisions, setRevisions] = useState<Revision[]>([])
   const [sources, setSources] = useState<Source[]>([])
   const [revision, setRevision] = useState<Revision | null>(null)
+  const [restoring, setRestoring] = useState(false)
+  const [restoreError, setRestoreError] = useState('')
+  const restorePending = useRef(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -215,6 +223,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [tagToAdd, setTagToAdd] = useState('')
   const [tagMatches, setTagMatches] = useState<{ key: string; ids: Set<string> }>()
   const [filterError, setFilterError] = useState('')
+  const pageBusy = editing || restoring
   const menuButton = useRef<HTMLButtonElement>(null)
   const filterKey = JSON.stringify([workspace, tagIds, tagRefresh])
 
@@ -286,7 +295,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     if (page?.document_id !== selected) {
       setLoading(true)
       setPage(null)
-      setRevision(null)
+      previewRevision(null)
       setTags([])
       setRelations({ references: [], backlinks: [] })
       setRevisions([])
@@ -381,7 +390,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }, [active, workspace, tagIds, filterKey])
 
   function openConversation(id: string) {
-    if (editing) return
+    if (pageBusy) return
     setPageAction(null)
     setConversationToOpen(id)
     setView('conversations')
@@ -396,13 +405,44 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }, [pages, pageToOpen])
 
   function selectPage(id: string) {
-    if (editing) return
+    if (pageBusy) return
     setPageAction(null)
     setView('pages')
     if (selected !== id) setLoading(true)
     setSelected(id)
-    setRevision(null)
+    previewRevision(null)
     setSidebar(false)
+  }
+
+  function previewRevision(value: Revision | null) {
+    setRevision(value)
+    setRestoreError('')
+  }
+
+  function updatePage(updated: Page) {
+    setPage(updated)
+    setPages(old => old.map(node =>
+      node.id === updated.document_id ? { ...node, title: updated.title } : node
+    ))
+  }
+
+  async function restorePreview() {
+    if (!active || !page || !revision || restorePending.current) return
+    if (!confirmRevisionRestore(revision.revision)) return
+
+    restorePending.current = true
+    setRestoring(true)
+    setRestoreError('')
+    try {
+      updatePage(await restorePageRevision(page, revision.revision))
+      previewRevision(null)
+      setRefresh(old => old + 1)
+    } catch (err) {
+      setRestoreError(err instanceof Error ? err.message : 'Não foi possível restaurar a revisão.')
+    } finally {
+      restorePending.current = false
+      setRestoring(false)
+    }
   }
 
   useEffect(() => {
@@ -424,7 +464,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
   function workspaceMenu(target: Workspace) {
     const open = (operation: WorkspaceOperation) => setWorkspaceAction({ target, operation })
-    return <ContextMenu label={`Ações do workspace ${target.name}`} disabled={!session || editing}
+    return <ContextMenu label={`Ações do workspace ${target.name}`} disabled={!session || pageBusy}
       actions={[
         { label: 'Renomear', run: () => open('rename') },
         { label: 'Criar página', run: () => {
@@ -447,7 +487,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
       ['Gerenciar conversas de origem', 'sources'], ['Histórico de revisões', 'history'],
       ['Enviar à lixeira', 'discard'],
     ]
-    return <ContextMenu label={`Ações da página ${node.title}`} disabled={!session || editing || loading}
+    return <ContextMenu label={`Ações da página ${node.title}`} disabled={!session || pageBusy || loading}
       actions={actions.map(([label, action]) => ({ label, run: () => {
         selectPage(node.id)
         setPageAction({ id: node.id, action })
@@ -496,7 +536,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           workspace={workspace}
           page={managing === 'trash' ? null : page}
           tab={managing}
-          onPreview={setRevision}
+          onPreview={previewRevision}
           onTagsChanged={(linked, available) => {
             setTags(linked)
             setWorkspaceTags(available)
@@ -511,7 +551,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
             setPages(nodes)
             setTagRefresh(old => old + 1)
-            setRevision(null)
+            previewRevision(null)
             setQuery('')
 
             const next =
@@ -611,7 +651,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         <nav className="workspace-list">
           <button
             className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
-            disabled={editing}
+            disabled={pageBusy}
             onClick={() => { setView('pages'); setSidebar(false) }}
           >
             <BookOpen size={17} /> Páginas
@@ -619,7 +659,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
           <button
             className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
-            disabled={editing}
+            disabled={pageBusy}
             onClick={() => { setView('projects'); setSidebar(false) }}
           >
             <FolderKanban size={17} /> Projetos
@@ -627,7 +667,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
           <button
             className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
-            disabled={editing}
+            disabled={pageBusy}
             onClick={() => {
               setConversationToOpen('')
               setView('conversations')
@@ -646,7 +686,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             className="section-add"
             aria-label="Criar workspace"
             title="Criar workspace"
-            disabled={editing || !session}
+            disabled={pageBusy || !session}
             onClick={() => setCreating({ kind: 'workspace' })}
           >
             <Plus size={17} />
@@ -657,7 +697,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           {workspaces.map(w => (
             <div className="context-row" key={w.id}>
               <button className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
-                disabled={editing} onClick={() => openWorkspace(w.id)}>
+                disabled={pageBusy} onClick={() => openWorkspace(w.id)}>
                 <Folder size={17} />
                 <span>{w.name}</span>
               </button>
@@ -674,7 +714,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             className="section-add"
             aria-label="Criar página"
             title="Criar página ou subpágina"
-            disabled={editing || !workspace || loading}
+            disabled={pageBusy || !workspace || loading}
             onClick={() => setCreating({ kind: 'page' })}
           >
             <Plus size={17} />
@@ -722,6 +762,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               nodes={matching ? withAncestors(pages, matching) : pages}
               selected={selected}
               onSelect={selectPage}
+              selectionDisabled={restoring}
               matching={matching}
               renderMenu={pageMenu}
             />
@@ -811,6 +852,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               <button
                 className="search-result"
                 key={result.id}
+                disabled={restoring}
                 onClick={() => {
                   selectPage(result.id)
                   setQuery('')
@@ -889,13 +931,8 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                   key={selected}
                   page={page}
                   onSaved={saved => {
-                    setPage(saved)
+                    updatePage(saved)
                     setEditing(false)
-                    setPages(old => old.map(node =>
-                      node.id === selected
-                        ? { ...node, title: saved.title }
-                        : node
-                    ))
                   }}
                   onCancel={() => {
                     setEditing(false)
@@ -904,24 +941,32 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               ) : (
 
               <section className="document-panel hud-panel">
-                <header className="panel-heading">
-                  <BookOpen size={17} />
-                  {revision ? `VISUALIZAÇÃO DA REVISÃO ${revision.revision}` : 'CONTEÚDO DA PÁGINA'}
-                  {!revision && (
-                    <button
-                      className="text-button hud-button primary"
-                      onClick={() => setEditing(true)}
-                    >
-                      Editar página
-                    </button>
-                  )}
-                  {revision && (
-                    <button className="text-button" onClick={() => setRevision(null)}>
-                      Voltar à atual
-                    </button>
+                <header className={`panel-heading${revision ? ' revision-preview-heading' : ''}`}>
+                  {revision ? (
+                    <>
+                      <span className="revision-preview-title">
+                        <BookOpen size={17} /> VISUALIZAÇÃO DA REVISÃO {revision.revision}
+                      </span>
+                      <div className="revision-preview-actions">
+                        <button className="hud-button" disabled={restoring} onClick={() => previewRevision(null)}>
+                          Cancelar
+                        </button>
+                        <button className="hud-button primary" disabled={restoring} onClick={() => void restorePreview()}>
+                          {restoring ? 'Restaurando…' : 'Restaurar revisão'}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <BookOpen size={17} /> CONTEÚDO DA PÁGINA
+                      <button className="text-button hud-button primary" onClick={() => setEditing(true)}>
+                        Editar página
+                      </button>
+                    </>
                   )}
                 </header>
 
+                {revision && restoreError && <p className="error-panel" role="alert">{restoreError}</p>}
                 <MarkdownContent content={revision?.content ?? page.content} />
 
                 <footer className="document-footer">
@@ -950,7 +995,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
                 <Panel title="REFERÊNCIAS" icon={<Link2 size={16} />}>
                   {relations.references.length ? relations.references.map(r => (
-                    <button className="linked-item" key={r.id} onClick={() => selectPage(r.id)}>
+                    <button className="linked-item" key={r.id} disabled={restoring} onClick={() => selectPage(r.id)}>
                       <FileText size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
                     </button>
                   )) : <p className="muted">Nenhuma referência.</p>}
@@ -958,7 +1003,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
                 <Panel title="BACKLINKS" icon={<Link2 size={16} />}>
                   {relations.backlinks.length ? relations.backlinks.map(r => (
-                    <button className="linked-item" key={r.id} onClick={() => selectPage(r.id)}>
+                    <button className="linked-item" key={r.id} disabled={restoring} onClick={() => selectPage(r.id)}>
                       <FileText size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
                     </button>
                   )) : <p className="muted">Nenhum backlink.</p>}
@@ -969,7 +1014,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                     <button
                       key={s.id}
                       className="linked-item"
-                      disabled={editing}
+                      disabled={pageBusy}
                       onClick={() => openConversation(s.id)}
                     >
                       <MessageSquare size={14} />
@@ -984,8 +1029,8 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                     <button
                       className={`linked-item ${revision?.revision === r.revision ? 'active-revision' : ''}`}
                       key={r.revision}
-                      disabled={editing}
-                      onClick={() => setRevision(r)}
+                      disabled={pageBusy}
+                      onClick={() => previewRevision(r)}
                     >
                       <History size={15} />
                       <span>Revisão {r.revision}</span>

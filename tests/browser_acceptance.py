@@ -284,6 +284,37 @@ def fixed_editor_and_tags(page):
     modal.get_by_role("button", name="Visualizar revisão 1").click()
     expect(page.get_by_text("VISUALIZAÇÃO DA REVISÃO 1")).to_be_visible()
     expect(page.get_by_text("KNOWLEDGE NODE // REV 2")).to_be_visible()
+    bar = page.locator(".revision-preview-heading")
+    title = bar.get_by_text("VISUALIZAÇÃO DA REVISÃO 1")
+    cancel = bar.get_by_role("button", name="Cancelar")
+    restore = bar.get_by_role("button", name="Restaurar revisão")
+    assert abs(title.bounding_box()["y"] - cancel.bounding_box()["y"]) < cancel.bounding_box()["height"]
+    assert abs(cancel.bounding_box()["y"] - restore.bounding_box()["y"]) < 1
+
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 730})
+    expect(cancel).to_be_visible()
+    expect(restore).to_be_visible()
+    assert cancel.bounding_box()["y"] >= title.bounding_box()["y"] + title.bounding_box()["height"]
+    cancel.click()
+    expect(page.get_by_text("KNOWLEDGE NODE // REV 2")).to_be_visible()
+    expect(page.locator(".document-panel input[type=checkbox]")).to_have_count(2)
+    page.set_viewport_size(viewport)
+
+    page.get_by_role("button", name="Revisão 1", exact=True).click()
+    confirmations = []
+
+    def confirm_restore(dialog):
+        confirmations.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", confirm_restore)
+    restore.click()
+    assert "Uma nova revisão será criada se houver diferenças." in confirmations[0]
+    expect(page.get_by_text("KNOWLEDGE NODE // REV 3")).to_be_visible()
+    expect(page.get_by_role("button", name="Revisão 3 ATUAL")).to_be_visible()
+    expect(bar).to_have_count(0)
+    expect(page.locator(".document-panel input[type=checkbox]")).to_have_count(0)
 
 
 def fixed_workspaces(page):

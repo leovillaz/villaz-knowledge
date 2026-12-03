@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageSources from './PageSources'
+import { confirmRevisionRestore, restorePageRevision } from './mutations'
 import {
   Settings2, X, Trash2, History,
   Tag, Link2, ArrowUp, ArrowDown,
@@ -523,15 +524,8 @@ export default function ManageDialog(props: Props) {
                       <button
                         className="hud-button"
                         onClick={() => {
-                          if (!window.confirm(
-                            `Restaurar o conteúdo da revisão ${revision.revision}? Uma nova revisão será criada se houver diferenças.`
-                          )) return
-
-                          void run(() => request(
-                            `${pagePath}/revisions/${revision.revision}/restore`,
-                            'POST',
-                            { expected_revision: page.revision },
-                          ), pageId)
+                          if (!confirmRevisionRestore(revision.revision)) return
+                          void run(() => restorePageRevision(page, revision.revision), pageId)
                         }}
                       >
                         Restaurar conteúdo

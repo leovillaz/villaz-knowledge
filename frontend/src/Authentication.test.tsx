@@ -81,6 +81,28 @@ function save() {
   fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
 }
 
+const historicalRevision = {
+  revision: 1, title: 'Título anterior', content: 'Conteúdo histórico', created_at: '2026-12-01',
+}
+const currentPage = { ...initialPage, revision: 2 }
+const currentRevision = {
+  revision: currentPage.revision, title: currentPage.title, content: currentPage.content, created_at: '2026-12-02',
+}
+const restorePath = '/pages/first/revisions/1/restore'
+
+async function openHistoricalPreview(custom?: Handler) {
+  const fetchMock = mockApi((path, options) => {
+    const response = custom?.(path, options)
+    if (response) return response
+    if (path === '/pages/first') return json(currentPage)
+    if (path === '/pages/first/revisions') return json([historicalRevision, currentRevision])
+  })
+  render(<Authentication />)
+  await signIn()
+  fireEvent.click(await screen.findByRole('button', { name: 'Revisão 1' }))
+  return fetchMock
+}
+
 describe('Sessão e editor', () => {
   beforeEach(() => {
     setSession(null)
@@ -91,6 +113,76 @@ describe('Sessão e editor', () => {
     cleanup()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('cancela a visualização histórica e volta ao conteúdo atual sem gravar', async () => {
+    const fetchMock = await openHistoricalPreview()
+    expect(screen.getByText(historicalRevision.content)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.getByText(currentPage.content)).toBeTruthy()
+    expect(screen.queryByText('VISUALIZAÇÃO DA REVISÃO 1')).toBeNull()
+    expect(screen.getByText('KNOWLEDGE NODE // REV 2')).toBeTruthy()
+    expect(fetchMock.mock.calls.filter(([url, options]) =>
+      url.startsWith('/api/v1/pages/') && options?.method !== 'GET')).toHaveLength(0)
+  })
+
+  it('mantém a visualização e não grava quando a confirmação é recusada', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const fetchMock = await openHistoricalPreview()
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar revisão' }))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Uma nova revisão será criada se houver diferenças.'))
+    expect(screen.getByText(historicalRevision.content)).toBeTruthy()
+    expect(mutations(fetchMock, 'POST', restorePath)).toHaveLength(0)
+  })
+
+  it('confirma a restauração uma vez e atualiza conteúdo, revisão e histórico', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const response = deferred<Response>()
+    const restored = { ...currentPage, title: historicalRevision.title, content: historicalRevision.content, revision: 3 }
+    let saved = false
+    const fetchMock = await openHistoricalPreview((path, options) => {
+      if (path === restorePath && options.method === 'POST') return response.promise
+      if (saved && path === '/pages/first') return json(restored)
+      if (saved && path === '/pages/first/revisions') {
+        return json([historicalRevision, currentRevision, { ...historicalRevision, revision: 3 }])
+      }
+    })
+
+    const button = screen.getByRole('button', { name: 'Restaurar revisão' })
+    act(() => {
+      button.click()
+      button.click()
+    })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    const calls = mutations(fetchMock, 'POST', restorePath)
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ expected_revision: 2 })
+    expect(new Headers(calls[0][1]?.headers).get('X-VillaZ-CSRF')).toBe(session.csrf_token)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancelar' }).disabled).toBe(true)
+
+    saved = true
+    await act(async () => response.resolve(json(restored)))
+    const latest = await screen.findByRole('button', { name: /^Revisão 3/ })
+    expect(within(latest).getByText('ATUAL')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Revisão 1' })).toBeTruthy()
+    expect(screen.queryByText('VISUALIZAÇÃO DA REVISÃO 1')).toBeNull()
+    expect(screen.getByText('KNOWLEDGE NODE // REV 3')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: restored.title })).toBeTruthy()
+    expect(screen.getByText(restored.content)).toBeTruthy()
+  })
+
+  it('preserva a visualização histórica e exibe o conflito da API', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const fetchMock = await openHistoricalPreview(path =>
+      path === restorePath ? json({ detail: 'A página foi alterada.' }, 409) : undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar revisão' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('A página foi alterada.')
+    expect(screen.getByText('VISUALIZAÇÃO DA REVISÃO 1')).toBeTruthy()
+    expect(screen.getByText(historicalRevision.content)).toBeTruthy()
+    expect(mutations(fetchMock, 'POST', restorePath)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.getByText(currentPage.content)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('entra, envia o CSRF no logout e descarta o rascunho ao sair', async () => {
