@@ -30,7 +30,7 @@ O timer é parado, o backup em execução termina sem o lock estar retido e ent�
 
 - [ ] Concluir revisão do PR, validar as duas suítes em ambiente limpo e conferir o build e a auditoria npm.
 - [ ] Em DEV sintético, verificar login, logout, expiração e preservação de rascunho. Verificar também a árvore filtrada, lixeira, vínculos, pesquisa e a abertura da mensagem no ramo correspondente.
-- [ ] Em STG com SQLite v4 sintético e autenticação isolada, homologar HTTPS real, origem exata, lista explícita de proxies confiáveis, cookies Secure, CSRF, cache e privacidade dos logs. A API restringe as rotas DEV de escrita e acervo de conversas, que devem ser ensaiadas em DEV.
+- [ ] Em STG com SQLite v4 sintético e autenticação isolada, homologar HTTPS real, origem exata, lista explícita de proxies confiáveis, cookies Secure, CSRF, cache e privacidade dos logs. As rotas de escrita e acervo de conversas ficam restritas em STG. Ensaie esses fluxos com dados sintéticos em DEV e verifique a autorização explícita do banco v4 para PRD antes da ativação web.
 - [ ] Definir e testar o procedimento independente de backup e recuperação da autenticação, incluindo revogação de sessões.
 - [ ] Antes de qualquer migração real, recuperar e validar um backup do SQLite v3 de PRD. Ensaiar a migração explícita e a reversão em cópias isoladas e aprovar a janela operacional. PRD continua com Streamlit e schema v3 até uma release autorizada.
 

@@ -1,4 +1,4 @@
-"""Operações de escrita do Knowledge Core em DEV."""
+"""Operações de escrita do Knowledge Core em ambientes autorizados."""
 
 import os
 import sqlite3
@@ -19,15 +19,17 @@ DEV_ROOT = Path(
 ).resolve()
 
 
-def require_dev_write():
-    if os.environ.get("VILLAZ_ENV") != "dev":
-        raise HTTPException(403, "Escrita indisponível neste ambiente.")
+def require_management_environment():
+    environment = os.environ.get("VILLAZ_ENV", "")
+    if environment not in {"dev", "prd"}:
+        raise HTTPException(403, "Operação indisponível neste ambiente.")
+    return environment
 
 
 router = APIRouter(
     prefix="/api/v1",
     tags=["Knowledge Core — Escrita"],
-    dependencies=[Depends(require_dev_write)],
+    dependencies=[Depends(require_management_environment)],
 )
 
 
@@ -61,20 +63,25 @@ class RevisionRequest(BaseModel):
 
 @contextmanager
 def writable_database(*, snapshot=False):
+    environment = require_management_environment()
     try:
-        path = Path(
-            os.environ["VILLAZ_DATABASE"]
-        ).resolve(strict=True)
+        path = Path(os.environ["VILLAZ_DATABASE"]).resolve(strict=True)
 
-        if not path.is_relative_to(DEV_ROOT):
-            raise HTTPException(403, "Banco fora do ambiente DEV.")
+        if environment == "dev":
+            if not path.is_relative_to(DEV_ROOT):
+                raise HTTPException(403, "Banco fora do ambiente DEV.")
+        else:
+            authorized = Path(os.environ.get("VILLAZ_PRD_DATABASE", ""))
+            if (not authorized.is_absolute() or path.is_relative_to(DEV_ROOT)
+                    or path != authorized.resolve(strict=True)):
+                raise HTTPException(403, "Banco não autorizado para a API em PRD.")
 
         connection = open_domain_database(path)
 
     except HTTPException:
         raise
     except (OSError, ValueError, RuntimeError, KeyError, sqlite3.Error) as exc:
-        raise database_unavailable(exc, "Banco DEV indisponível.") from None
+        raise database_unavailable(exc, "Banco do Knowledge Core indisponível.") from None
 
     with closing(connection) as db:
         try:
