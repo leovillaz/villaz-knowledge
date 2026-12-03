@@ -231,7 +231,39 @@ def create_document(connection, title, content, project_id=None):
         return get_document(connection, identifier)
 
 
+def _has_generation(connection):
+    return connection.execute("""
+        SELECT 1 FROM sqlite_master
+        WHERE type='table' AND name='document_generations'
+    """).fetchone() is not None
+
+
+def _check_revision(current, expected_revision, expected_generation=None):
+    if type(expected_revision) is not int or expected_revision < 1:
+        raise ValueError("Revisao esperada invalida.")
+
+    if current["revision"] != expected_revision:
+        raise RevisionConflict("Revisao divergente.")
+
+    if "generation" in current:
+        if (
+            type(expected_generation) is not int
+            or expected_generation != current["generation"]
+        ):
+            raise RevisionConflict("Geracao divergente.")
+    elif expected_generation is not None:
+        raise RevisionConflict("Geracao indisponivel.")
+
+
 def get_document(connection, identifier):
+    if _has_generation(connection):
+        return _get(connection, """
+            SELECT d.*, g.generation
+            FROM documents d
+            JOIN document_generations g ON g.document_id=d.id
+            WHERE d.id=?
+        """, (identifier,))
+
     return _get(connection, "SELECT * FROM documents WHERE id = ?", (identifier,))
 
 
@@ -248,7 +280,7 @@ def document_history(connection, identifier):
     return [dict(zip(names, row)) for row in cursor]
 
 
-def update_document(connection, identifier, expected_revision, *, title, content, project_id=_UNSET, status=None):
+def update_document(connection, identifier, expected_revision, *, title, content, project_id=_UNSET, status=None, expected_generation=None):
     _required(title, "Título")
     if not isinstance(content, str) or status not in (None, "active", "trashed"):
         raise ValueError("Documento inválido.")
@@ -257,8 +289,7 @@ def update_document(connection, identifier, expected_revision, *, title, content
     with _atomic(connection):
         _reserve_write(connection)
         current = get_document(connection, identifier)
-        if current["revision"] != expected_revision:
-            raise RevisionConflict("Revisão divergente.")
+        _check_revision(current, expected_revision, expected_generation)
         project_id = current["project_id"] if project_id is _UNSET else project_id
         status = current["status"] if status is None else status
         if project_id is not None and project_id != current['project_id']:
@@ -285,17 +316,71 @@ def update_document(connection, identifier, expected_revision, *, title, content
         return get_document(connection, identifier)
 
 
-def set_document_status(connection, identifier, expected_revision, status):
+def set_document_status(connection, identifier, expected_revision, status, *, expected_generation=None):
     with _atomic(connection):
         _reserve_write(connection)
         current = get_document(connection, identifier)
         return update_document(connection, identifier, expected_revision, title=current["title"], content=current["content"],
-                               project_id=current["project_id"], status=status)
+                               project_id=current["project_id"], status=status,
+                               expected_generation=expected_generation)
 
 
-def restore_revision(connection, identifier, expected_revision, revision):
+def restore_revision(connection, identifier, expected_revision, revision, *,
+                     expected_generation=None, expected_target_created_at=None):
+    if type(revision) is not int or revision < 1:
+        raise ValueError("Revisao de destino invalida.")
+
     with _atomic(connection):
         _reserve_write(connection)
-        old = _get(connection, "SELECT * FROM document_revisions WHERE document_id=? AND revision=?", (identifier, revision))
-        return update_document(connection, identifier, expected_revision, title=old["title"], content=old["content"],
-                               project_id=old["project_id"])
+
+        current = get_document(connection, identifier)
+        _check_revision(current, expected_revision, expected_generation)
+
+        old = _get(connection, """
+            SELECT * FROM document_revisions
+            WHERE document_id=? AND revision=?
+        """, (identifier, revision))
+
+        if (
+            expected_target_created_at is not None
+            and old["created_at"] != expected_target_created_at
+        ):
+            raise RevisionConflict("A revisao de destino mudou.")
+
+        # Compatibilidade temporaria com o schema v4.
+        if "generation" not in current:
+            return update_document(
+                connection, identifier, expected_revision,
+                title=old["title"], content=old["content"],
+                project_id=old["project_id"]
+            )
+
+        if revision > current["revision"]:
+            raise ValueError("Revisao de destino invalida.")
+
+        if revision == current["revision"]:
+            return current
+
+        project_id = old["project_id"]
+
+        if project_id is not None and project_id != current["project_id"]:
+            project = get_project(connection, project_id)
+            if project["status"] != "active":
+                raise ValueError("Projeto arquivado.")
+
+        # O trigger v5 remove as revisoes posteriores.
+        # O status atual e a estrutura da pagina sao preservados.
+        result = connection.execute("""
+            UPDATE documents
+            SET title=?, content=?, project_id=?,
+                updated_at=?, revision=?
+            WHERE id=? AND revision=?
+        """, (
+            old["title"], old["content"], project_id,
+            _now(), revision, identifier, expected_revision
+        ))
+
+        if result.rowcount != 1:
+            raise RevisionConflict("Revisao divergente.")
+
+        return get_document(connection, identifier)

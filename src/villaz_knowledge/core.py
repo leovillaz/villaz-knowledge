@@ -84,6 +84,16 @@ def list_workspaces(db):
 
 
 def get_page(db, identifier):
+    if knowledge._has_generation(db):
+        return knowledge._get(db, '''
+            SELECT p.*, d.title, d.content, d.status,
+                   d.project_id, d.revision, g.generation
+            FROM pages p
+            JOIN documents d ON d.id=p.document_id
+            JOIN document_generations g ON g.document_id=d.id
+            WHERE p.document_id=?
+        ''', (identifier,))
+
     return knowledge._get(db, '''SELECT p.*, d.title, d.content, d.status, d.project_id, d.revision
         FROM pages p JOIN documents d ON d.id=p.document_id WHERE p.document_id=?''', (identifier,))
 
@@ -272,7 +282,7 @@ def unlink_conversation(db, page, conversation):
             raise LookupError('Conversa não associada.')
 
 
-def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET):
+def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET, expected_generation=None):
     """Recupera página da lixeira, opcionalmente escolhendo um novo pai."""
     with _write(db):
         page = get_page(db, identifier)
@@ -286,7 +296,10 @@ def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET):
             db.execute('UPDATE pages SET parent_id=?, position=?, updated_at=? WHERE document_id=?',
                        (destination, len(target), knowledge._now(), identifier))
             _positions(db, _siblings(db, page['workspace_id'], old_parent, identifier))
-        knowledge.set_document_status(db, identifier, expected_revision, 'active')
+        knowledge.set_document_status(
+            db, identifier, expected_revision, 'active',
+            expected_generation=expected_generation
+        )
         return get_page(db, identifier)
 
 

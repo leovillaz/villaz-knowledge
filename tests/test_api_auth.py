@@ -296,7 +296,7 @@ class ApiAuthenticationTests(unittest.TestCase):
             self.assertEqual(len(stored), 32)
         with closing(sqlite3.connect(self.core_path)) as db:
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
             self.assertTrue({"administrator", "sessions"}.isdisjoint(tables))
 
     def test_provisioning_does_not_overwrite_credentials(self):

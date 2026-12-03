@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from villaz_knowledge import core_schema
 from villaz_knowledge.database import initialize_database
+from villaz_knowledge.revision_schema import migrate_v4_to_v5
 
 
 class CoreMigrationTests(unittest.TestCase):
@@ -45,6 +46,7 @@ class CoreMigrationTests(unittest.TestCase):
 
     def test_new_and_migrated_schema_have_same_structure_and_default_workspace(self):
         core_schema.migrate_v3_to_v4(self.db)
+        migrate_v4_to_v5(self.db)
         with sqlite3.connect(':memory:') as fresh:
             initialize_database(fresh)
             def schema(connection):
@@ -53,7 +55,7 @@ class CoreMigrationTests(unittest.TestCase):
             self.assertEqual(schema(self.db), schema(fresh))
             self.assertEqual(self.db.execute('SELECT name FROM workspaces').fetchall(), [('Principal',)])
             self.assertEqual(fresh.execute('SELECT name FROM workspaces').fetchall(), [('Principal',)])
-            self.assertEqual(fresh.execute('PRAGMA user_version').fetchone()[0], 4)
+            self.assertEqual(fresh.execute('PRAGMA user_version').fetchone()[0], 5)
 
     def test_ddl_failure_rolls_back_schema_and_version(self):
         def fail_after_first_statement(connection):

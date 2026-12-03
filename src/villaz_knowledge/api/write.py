@@ -55,10 +55,22 @@ class PageUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     content: str = Field(max_length=2_000_000)
     expected_revision: int = Field(ge=1)
+    expected_generation: int | None = Field(
+        default=None, ge=1, strict=True
+    )
 
 
 class RevisionRequest(BaseModel):
     expected_revision: int = Field(ge=1)
+    expected_generation: int | None = Field(
+        default=None, ge=1, strict=True
+    )
+
+
+class RevisionRestoreRequest(RevisionRequest):
+    expected_target_created_at: str | None = Field(
+        default=None, min_length=1, max_length=100
+    )
 
 
 @contextmanager
@@ -194,6 +206,7 @@ def update_page(page_id: str, body: PageUpdate):
             body.expected_revision,
             title=body.title,
             content=body.content,
+            expected_generation=body.expected_generation,
         )
 
         return core.get_page(db, page_id)
@@ -209,6 +222,7 @@ def trash_page(page_id: str, body: RevisionRequest):
             page_id,
             body.expected_revision,
             "trashed",
+            expected_generation=body.expected_generation,
         )
 
 
@@ -216,16 +230,26 @@ def trash_page(page_id: str, body: RevisionRequest):
 def restore_revision(
     page_id: str,
     revision: int,
-    body: RevisionRequest,
+    body: RevisionRestoreRequest,
 ):
     with writable_database() as db, core._write(db):
-        active_page(db, page_id)
+        page = active_page(db, page_id)
+
+        if (
+            "generation" in page
+            and body.expected_target_created_at is None
+        ):
+            raise HTTPException(
+                422, "Identificacao da revisao de destino obrigatoria."
+            )
 
         knowledge.restore_revision(
             db,
             page_id,
             body.expected_revision,
             revision,
+            expected_generation=body.expected_generation,
+            expected_target_created_at=body.expected_target_created_at,
         )
 
         return core.get_page(db, page_id)

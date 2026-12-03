@@ -117,6 +117,7 @@ export default function PageSources({
           {
             project_id: project || null,
             expected_revision: page.revision,
+            expected_generation: page.generation,
           },
         ))}
       >

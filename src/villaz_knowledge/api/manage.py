@@ -38,6 +38,9 @@ class TagCreate(BaseModel):
 
 class RestoreRequest(BaseModel):
     expected_revision: int = Field(ge=1)
+    expected_generation: int | None = Field(
+        default=None, ge=1, strict=True
+    )
     parent_id: str | None = None
 
 
@@ -56,13 +59,16 @@ def workspace_management(workspace_id: str):
             for identifier, parent, position, title, status in (
                 core.list_pages(db, workspace_id, trashed=trashed)
             ):
+                current = core.get_page(db, identifier)
                 nodes.append({
                     "id": identifier,
                     "parent_id": parent,
                     "position": position,
                     "title": title,
                     "status": status,
-                    "revision": core.get_page(db, identifier)["revision"],
+                    "revision": current["revision"],
+                    **({"generation": current["generation"]}
+                       if "generation" in current else {}),
                 })
 
         return {
@@ -145,4 +151,8 @@ def unlink_reference(page_id: str, target_id: str):
 def restore_page(page_id: str, body: RestoreRequest):
     parent = body.parent_id if "parent_id" in body.model_fields_set else knowledge._UNSET
     with writable_database() as db:
-        return core.restore_page(db, page_id, body.expected_revision, parent=parent)
+        return core.restore_page(
+            db, page_id, body.expected_revision,
+            parent=parent,
+            expected_generation=body.expected_generation
+        )

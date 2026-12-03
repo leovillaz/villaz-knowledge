@@ -131,7 +131,7 @@ class ApiRestTests(unittest.TestCase):
         self.assertEqual(self.call("GET", f"/pages/{page}")["workspace_id"], target["id"])
         self.assertEqual(self.call("GET", f"/pages/{page}/conversations")[0]["id"], "sample")
         self.call("DELETE", path, 409, json={"confirmation": "Café"})
-        self.call("POST", f"/pages/{page}/trash", json={"expected_revision": 1})
+        self.call("POST", f"/pages/{page}/trash", json={"expected_revision": 1, "expected_generation": 1})
         self.call("DELETE", path, 409, json={"confirmation": "Café"})
         self.call("DELETE", path, 409, json={"confirmation": "Rascunhos"})
 
@@ -169,8 +169,8 @@ class ApiRestTests(unittest.TestCase):
         self.call("POST", f"/pages/{root}/references/{child}")
         self.call("POST", f"/pages/{root}/conversations/sample")
         project = self.project()
-        self.call("PATCH", f"/pages/{root}/project", json={"project_id": project, "expected_revision": 1})
-        self.call("POST", f"/pages/{trashed}/trash", json={"expected_revision": 1})
+        self.call("PATCH", f"/pages/{root}/project", json={"project_id": project, "expected_revision": 1, "expected_generation": 1})
+        self.call("POST", f"/pages/{trashed}/trash", json={"expected_revision": 1, "expected_generation": 1})
 
         path = f"/pages/{root}/transfer"
         command = {"workspace_id": destination, "expected_workspace_id": self.workspace,
@@ -228,7 +228,7 @@ class ApiRestTests(unittest.TestCase):
         data = self.call("GET", f"/workspaces/{self.workspace}/pages")
         self.assertEqual({item["id"]: item["parent_id"] for item in data}, {root: None, child: root})
         saved = self.call("PATCH", f"/pages/{root}", json={
-            "title": "Título revisto", "content": "Marcador trovão", "expected_revision": 1,
+            "title": "Título revisto", "content": "Marcador trovão", "expected_revision": 1, "expected_generation": 1,
         })
         self.assertEqual(saved["revision"], 2)
         self.assertEqual(self.call("GET", f"/pages/{root}"), saved)
@@ -242,18 +242,27 @@ class ApiRestTests(unittest.TestCase):
     def test_concurrent_edits_and_revision_restores(self):
         page = self.page(content="Inicial")
         path = f"/pages/{page}"
-        updates = [("PATCH", path, {"title": "Edição", "content": text, "expected_revision": 1})
+        updates = [("PATCH", path, {"title": "Edição", "content": text, "expected_revision": 1, "expected_generation": 1})
                    for text in ("Primeiro texto", "Segundo texto")]
         responses = self.race(*updates)
         self.assert_statuses(responses, 200, 409)
         winning_edit = next(response.json() for response in responses if response.status_code == 200)
         self.assertEqual(self.call("GET", path), winning_edit)
-        restore = ("POST", path + "/revisions/1/restore", {"expected_revision": 2})
+        target = self.call("GET", path + "/revisions")[0]
+        restore = ("POST", path + "/revisions/1/restore", {
+            "expected_revision": 2,
+            "expected_generation": 2,
+            "expected_target_created_at": target["created_at"],
+        })
         self.assert_statuses(self.race(restore, restore), 200, 409)
         history = self.call("GET", path + "/revisions")
-        self.assertEqual([item["revision"] for item in history], [1, 2, 3])
-        self.assertEqual([item["content"] for item in history], ["Inicial", winning_edit["content"], "Inicial"])
-        self.call("POST", path + "/revisions/99/restore", 404, json={"expected_revision": 3})
+        self.assertEqual([item["revision"] for item in history], [1])
+        self.assertEqual([item["content"] for item in history], ["Inicial"])
+        self.call("POST", path + "/revisions/99/restore", 404, json={
+            "expected_revision": 1,
+            "expected_generation": 3,
+            "expected_target_created_at": "inexistente",
+        })
 
     def test_move_order_cycle_and_invalid_parents(self):
         a, b, c = (self.page(title) for title in ("A", "B", "C"))
@@ -341,35 +350,35 @@ class ApiRestTests(unittest.TestCase):
     def test_trash_restore_with_unavailable_parent_and_management(self):
         parent = self.page("Pai")
         child = self.page("Filha", parent=parent)
-        self.call("POST", f"/pages/{parent}/trash", 422, json={"expected_revision": 1})
+        self.call("POST", f"/pages/{parent}/trash", 422, json={"expected_revision": 1, "expected_generation": 1})
         for identifier in (child, parent):
-            self.call("POST", f"/pages/{identifier}/trash", json={"expected_revision": 1})
+            self.call("POST", f"/pages/{identifier}/trash", json={"expected_revision": 1, "expected_generation": 1})
             self.call("GET", f"/pages/{identifier}", 404)
         nodes = self.call("GET", f"/workspaces/{self.workspace}/management")["pages"]
         self.assertEqual({(node["status"], node["revision"]) for node in nodes}, {("trashed", 2)})
-        self.call("POST", f"/pages/{child}/restore", 422, json={"expected_revision": 2})
+        self.call("POST", f"/pages/{child}/restore", 422, json={"expected_revision": 2, "expected_generation": 2})
         destination = self.page("Novo pai")
-        self.call("POST", f"/pages/{child}/restore", 409, json={"expected_revision": 1, "parent_id": destination})
+        self.call("POST", f"/pages/{child}/restore", 409, json={"expected_revision": 1, "expected_generation": 1, "parent_id": destination})
         recovered = self.call("POST", f"/pages/{child}/restore",
-                              json={"expected_revision": 2, "parent_id": destination})
+                              json={"expected_revision": 2, "expected_generation": 2, "parent_id": destination})
         self.assertEqual((recovered["parent_id"], recovered["status"], recovered["revision"]),
                          (destination, "active", 3))
-        self.call("POST", f"/pages/{parent}/restore", json={"expected_revision": 2})
+        self.call("POST", f"/pages/{parent}/restore", json={"expected_revision": 2, "expected_generation": 2})
 
     def test_trash_serializes_with_edit_and_with_moving_child(self):
         parent = self.page("Pai")
         path = f"/pages/{parent}"
         responses = self.race(
-            ("POST", path + "/trash", {"expected_revision": 1}),
-            ("PATCH", path, {"title": "Editada", "content": "", "expected_revision": 1}),
+            ("POST", path + "/trash", {"expected_revision": 1, "expected_generation": 1}),
+            ("PATCH", path, {"title": "Editada", "content": "", "expected_revision": 1, "expected_generation": 1}),
         )
         self.assert_statuses(responses, 200, 409)
         if responses[0].status_code == 200:
-            self.call("POST", path + "/restore", json={"expected_revision": 2})
+            self.call("POST", path + "/restore", json={"expected_revision": 2, "expected_generation": 2})
         revision = self.call("GET", path)["revision"]
         child = self.page("Candidata")
         responses = self.race(
-            ("POST", path + "/trash", {"expected_revision": revision}),
+            ("POST", path + "/trash", {"expected_revision": revision, "expected_generation": revision}),
             ("POST", f"/pages/{child}/move", self.move_request(parent=parent, expected_position=1)),
         )
         self.assert_statuses(responses, 200, 422)
@@ -382,12 +391,12 @@ class ApiRestTests(unittest.TestCase):
         link = f"{path}/conversations/sample"
         self.call("POST", link)
         trashed, unlinked = self.race(
-            ("POST", path + "/trash", {"expected_revision": 1}),
+            ("POST", path + "/trash", {"expected_revision": 1, "expected_generation": 1}),
             ("DELETE", link, None),
         )
         self.assertEqual(trashed.status_code, 200, trashed.text)
         self.assertIn(unlinked.status_code, (200, 409), unlinked.text)
-        self.call("POST", path + "/restore", json={"expected_revision": 2})
+        self.call("POST", path + "/restore", json={"expected_revision": 2, "expected_generation": 2})
         sources = self.call("GET", path + "/conversations")
         self.assertEqual(bool(sources), unlinked.status_code == 409)
 
@@ -399,20 +408,20 @@ class ApiRestTests(unittest.TestCase):
         self.call("PATCH", project_path, json={
             "name": "Renomeado", "description": "Descrição", "expected_updated_at": original["updated_at"],
         })
-        self.call("PATCH", link_path, 404, json={"project_id": "ausente", "expected_revision": 1})
-        linked = self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 1})
+        self.call("PATCH", link_path, 404, json={"project_id": "ausente", "expected_revision": 1, "expected_generation": 1})
+        linked = self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 1, "expected_generation": 1})
         self.assertEqual((linked["project_id"], linked["revision"]), (project, 2))
-        self.call("PATCH", link_path, 409, json={"project_id": None, "expected_revision": 1})
+        self.call("PATCH", link_path, 409, json={"project_id": None, "expected_revision": 1, "expected_generation": 1})
         self.call("POST", project_path + "/status", json={"status": "archived"})
         details = self.call("GET", project_path)
         self.assertEqual(details["project"]["name"], "Renomeado")
         self.assertEqual(details["project"]["status"], "archived")
         self.assertEqual([row["id"] for row in details["pages"]], [page])
-        self.call("PATCH", link_path, json={"project_id": None, "expected_revision": 2})
-        self.call("PATCH", link_path, 422, json={"project_id": project, "expected_revision": 3})
+        self.call("PATCH", link_path, json={"project_id": None, "expected_revision": 2, "expected_generation": 2})
+        self.call("PATCH", link_path, 422, json={"project_id": project, "expected_revision": 3, "expected_generation": 3})
         self.call("POST", project_path + "/conversations/sample", 422)
         self.call("POST", project_path + "/status", json={"status": "active"})
-        self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 3})
+        self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 3, "expected_generation": 3})
 
     def test_concurrent_project_edits_reject_stale_form_and_preserve_winner(self):
         original = self.call("POST", "/projects", 201, json={"name": "Original", "description": "Descrição inicial"})
@@ -438,7 +447,7 @@ class ApiRestTests(unittest.TestCase):
             with self.subTest(association=association):
                 project, page = self.project(), self.page()
                 endpoint = f"/projects/{project}"
-                link = (("PATCH", f"/pages/{page}/project", {"project_id": project, "expected_revision": 1})
+                link = (("PATCH", f"/pages/{page}/project", {"project_id": project, "expected_revision": 1, "expected_generation": 1})
                         if association == "page" else ("POST", endpoint + "/conversations/sample", None))
                 archived, linked = self.race(("POST", endpoint + "/status", {"status": "archived"}), link)
                 self.assertEqual(archived.status_code, 200, archived.text)
@@ -496,7 +505,7 @@ class ApiRestTests(unittest.TestCase):
         for page, tags in ((child, (tag_a, tag_b)), (singly, (tag_a,)), (trashed, (tag_a, tag_b))):
             for tag in tags:
                 self.call("POST", f"/pages/{page}/tags/{tag['id']}")
-        self.call("POST", f"/pages/{trashed}/trash", json={"expected_revision": 1})
+        self.call("POST", f"/pages/{trashed}/trash", json={"expected_revision": 1, "expected_generation": 1})
         results = self.call("GET", f"{here}/pages",
                             params=[("tag_id", tag_a["id"]), ("tag_id", tag_b["id"])])
         self.assertEqual([(node["id"], node["parent_id"]) for node in results], [(child, parent)])

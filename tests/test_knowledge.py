@@ -32,7 +32,7 @@ class TestKnowledge(unittest.TestCase):
         self.assertEqual(updated["name"], "Novo")
         self.assertEqual(set_project_status(self.db, project["id"], "archived")["status"], "archived")
         self.assertEqual(get_document(self.db, document["id"])["project_id"], project["id"])
-        revised = update_document(self.db, document["id"], 1, title="Novo título", content="Texto")
+        revised = update_document(self.db, document["id"], 1, title="Novo título", content="Texto", expected_generation=1)
         self.assertEqual(revised["project_id"], project["id"])
         self.assertEqual(set_project_status(self.db, project["id"], "active")["status"], "active")
         self.assertTrue(get_project(self.db, project["id"])["created_at"].endswith("+00:00"))
@@ -79,17 +79,17 @@ class TestKnowledge(unittest.TestCase):
     def test_revisions_conflict_trash_and_restore(self):
         doc = create_document(self.db, "Título", "Texto 1")
         identifier = doc["id"]
-        self.assertEqual(update_document(self.db, identifier, 1, title="Título", content="Texto 1")["revision"], 1)
-        self.assertEqual(update_document(self.db, identifier, 1, title="Título", content="Texto 2")["revision"], 2)
+        self.assertEqual(update_document(self.db, identifier, 1, title="Título", content="Texto 1", expected_generation=1)["revision"], 1)
+        self.assertEqual(update_document(self.db, identifier, 1, title="Título", content="Texto 2", expected_generation=1)["revision"], 2)
         with self.assertRaises(RevisionConflict):
-            update_document(self.db, identifier, 1, title="Título", content="Perda")
-        self.assertEqual(set_document_status(self.db, identifier, 2, "trashed")["revision"], 3)
-        self.assertEqual(update_document(self.db, identifier, 3, title="Título", content="Texto 2")["status"], "trashed")
-        self.assertEqual(set_document_status(self.db, identifier, 3, "active")["revision"], 4)
-        self.assertEqual(restore_revision(self.db, identifier, 4, 1)["content"], "Texto 1")
+            update_document(self.db, identifier, 1, title="Título", content="Perda", expected_generation=1)
+        self.assertEqual(set_document_status(self.db, identifier, 2, "trashed", expected_generation=2)["revision"], 3)
+        self.assertEqual(update_document(self.db, identifier, 3, title="Título", content="Texto 2", expected_generation=3)["status"], "trashed")
+        self.assertEqual(set_document_status(self.db, identifier, 3, "active", expected_generation=3)["revision"], 4)
+        self.assertEqual(restore_revision(self.db, identifier, 4, 1, expected_generation=4)["content"], "Texto 1")
         history = document_history(self.db, identifier)
-        self.assertEqual([row["revision"] for row in history], [1, 2, 3, 4, 5])
-        self.assertEqual(history[1]["content"], "Texto 2")
+        self.assertEqual([row["revision"] for row in history], [1])
+        self.assertEqual(history[0]["content"], "Texto 1")
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE document_revisions SET content='alterado' WHERE document_id=?", (identifier,))
         with self.assertRaises(sqlite3.IntegrityError):
@@ -101,7 +101,7 @@ class TestKnowledge(unittest.TestCase):
         self.assertEqual(list_documents(self.db), [])
         doc = create_document(self.db, "Título", "Texto")
         with self.assertRaises(sqlite3.IntegrityError):
-            update_document(self.db, doc["id"], 1, title="Novo", content="Alterado", project_id="inexistente")
+            update_document(self.db, doc["id"], 1, title="Novo", content="Alterado", project_id="inexistente", expected_generation=1)
         self.assertEqual(get_document(self.db, doc["id"])["revision"], 1)
         self.assertEqual(len(document_history(self.db, doc["id"])), 1)
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -115,7 +115,7 @@ class TestKnowledge(unittest.TestCase):
         self.db.execute("""CREATE TRIGGER fail_revision BEFORE INSERT ON document_revisions
                            WHEN NEW.revision = 2 BEGIN SELECT RAISE(ABORT, 'falha'); END""")
         with self.assertRaises(sqlite3.IntegrityError):
-            update_document(self.db, doc["id"], 1, title="Novo", content="Novo")
+            update_document(self.db, doc["id"], 1, title="Novo", content="Novo", expected_generation=1)
         self.assertEqual(get_document(self.db, doc["id"])["content"], "Original")
         self.assertEqual(len(document_history(self.db, doc["id"])), 1)
 
@@ -125,9 +125,9 @@ class TestKnowledge(unittest.TestCase):
             with closing(open_database(path)) as first, closing(open_database(path)) as second:
                 doc = create_document(first, "Título", "Original")
                 stale = get_document(second, doc["id"])["revision"]
-                update_document(first, doc["id"], 1, title="Título", content="Atualizado")
+                update_document(first, doc["id"], 1, title="Título", content="Atualizado", expected_generation=1)
                 with self.assertRaises(RevisionConflict):
-                    update_document(second, doc["id"], stale, title="Título", content="Obsoleto")
+                    update_document(second, doc["id"], stale, title="Título", content="Obsoleto", expected_generation=stale)
                 self.assertEqual(get_document(second, doc["id"])["content"], "Atualizado")
 
 

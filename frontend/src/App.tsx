@@ -3,7 +3,7 @@ import {
   Activity, BookOpen, ChevronDown, ChevronRight,
   FileText, Folder, History, Layers, Link2,
   MessageSquare, Search, ShieldCheck, Tag,
-  ArrowUpRight, AlertCircle, Menu, X, LogOut,
+  ArrowUpRight, AlertCircle, Menu, X, LogOut, Trash2,
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -191,6 +191,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [restoring, setRestoring] = useState(false)
   const [restoreError, setRestoreError] = useState('')
   const restorePending = useRef(false)
+  const previewBaseline = useRef<Page | null>(null)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -415,6 +416,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }
 
   function previewRevision(value: Revision | null) {
+    previewBaseline.current = value ? page : null
     setRevision(value)
     setRestoreError('')
   }
@@ -428,13 +430,26 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
   async function restorePreview() {
     if (!active || !page || !revision || restorePending.current) return
-    if (!confirmRevisionRestore(revision.revision)) return
+
+    const baseline = previewBaseline.current
+
+    if (
+      !baseline ||
+      baseline.document_id !== page.document_id ||
+      baseline.revision !== page.revision ||
+      baseline.generation !== page.generation
+    ) {
+      setRestoreError('A página mudou. Cancele a prévia e recarregue o histórico.')
+      return
+    }
+
+    if (!confirmRevisionRestore(baseline, revision)) return
 
     restorePending.current = true
     setRestoring(true)
     setRestoreError('')
     try {
-      updatePage(await restorePageRevision(page, revision.revision))
+      updatePage(await restorePageRevision(baseline, revision))
       previewRevision(null)
       setRefresh(old => old + 1)
     } catch (err) {
@@ -675,6 +690,19 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             }}
           >
             <MessageSquare size={17} /> Conversas
+          </button>
+
+          <button
+            className="workspace-item"
+            disabled={pageBusy || !active || !workspace}
+            title={`Lixeira: ${workspaceName}`}
+            onClick={() => {
+              setView('pages')
+              setSidebar(false)
+              setManaging('trash')
+            }}
+          >
+            <Trash2 size={17} /> Lixeira
           </button>
         </nav>
 

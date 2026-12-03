@@ -11,7 +11,10 @@ import {
   type References, type Revision,
 } from './api'
 
-type ManagedNode = PageNode & { revision: number }
+type ManagedNode = PageNode & {
+  revision: number
+  generation?: number
+}
 
 type Management = {
   pages: ManagedNode[]
@@ -525,8 +528,8 @@ export default function ManageDialog(props: Props) {
                       <button
                         className="hud-button"
                         onClick={() => {
-                          if (!confirmRevisionRestore(revision.revision)) return
-                          void run(() => restorePageRevision(page, revision.revision), pageId)
+                          if (!confirmRevisionRestore(page, revision)) return
+                          void run(() => restorePageRevision(page, revision), pageId)
                         }}
                       >
                         Restaurar conteúdo
@@ -536,8 +539,9 @@ export default function ManageDialog(props: Props) {
                 ))}
 
                 <p className="muted small">
-                  A restauração cria uma nova revisão
-                  quando o conteúdo é diferente.
+                  {page.generation === undefined
+                    ? 'A restauração cria uma nova revisão quando o conteúdo é diferente.'
+                    : 'Restaurar uma revisão exclui todas as posteriores e não cria uma nova versão.'}
                 </p>
               </>
             )}
@@ -586,6 +590,7 @@ export default function ManageDialog(props: Props) {
                             {
                               parent_id: destination,
                               expected_revision: n.revision,
+                              expected_generation: n.generation,
                             },
                           ), n.id)
                         }}
@@ -619,7 +624,10 @@ export default function ManageDialog(props: Props) {
                         void run(() => request(
                           `${pagePath}/trash`,
                           'POST',
-                          { expected_revision: page.revision },
+                          {
+                            expected_revision: page.revision,
+                            expected_generation: page.generation,
+                          },
                         ))
                       }}
                     >

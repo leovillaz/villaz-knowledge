@@ -27,3 +27,44 @@ Não execute essa rotina na instalação de produção durante este ciclo.
 ## v3 → v4
 
 A função `migrate_v3_to_v4` é explícita, transacional e exige FKs habilitadas. Ela cria o workspace padrão, metadados de páginas e índice FTS sem alterar o conteúdo dos documentos ou as conversas. Teste apenas com fixtures sintéticas. Bancos v3 são recusados na abertura e não são migrados automaticamente; uma implantação futura exige procedimento específico de recuperação e janela de migração. O rollback automático de releases aceita somente schemas compatíveis.
+
+
+## v4 para v5
+
+A migração adiciona document_generations e triggers
+de restauração linear destrutiva.
+
+Nenhuma revisão existente é excluída durante a migração.
+
+A ferramenta migrate_v5 cria uma cópia consistente,
+verifica integridade, chaves estrangeiras, contagens
+e hashes lógicos dos dados.
+
+Executar com a release v5 e um diretório privado novo.
+
+    python -m villaz_knowledge.migrate_v5 --help
+
+Parâmetros obrigatórios:
+
+- --source: banco SQLite v4 existente.
+- --destination: novo arquivo em diretório privado.
+
+A ferramenta não sobrescreve destinos existentes.
+
+### Procedimento de publicação
+
+1. Preparar uma release independente.
+2. Coordenar a parada dos escritores e do backup.
+3. Criar e validar a cópia migrada.
+4. Preservar o banco de autenticação.
+5. Gerar backup criptografado v5.
+6. Validar a aplicação antes da publicação.
+7. Preservar release, banco e configuração anteriores.
+
+Não realizar downgrade automático do schema.
+Se houver gravações em v5, retornar ao v4 exige
+avaliar a perda dessas alterações.
+
+O gateway deve ser legível pelo usuário do serviço.
+As variáveis GPG precisam ser expandidas pelo systemd.
+A ferramenta de migração não modifica serviços ou Caddy.
