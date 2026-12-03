@@ -1,6 +1,7 @@
 """Consultas locais de leitura para pesquisa e navegação."""
 
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 from villaz_knowledge.database import SCHEMA_VERSION
@@ -27,24 +28,80 @@ def open_readonly(path: str | Path) -> sqlite3.Connection:
         raise
 
 
-def search_messages(connection: sqlite3.Connection, query: str, limit: int = 50) -> list[sqlite3.Row]:
-    """Pesquisa FTS5 parametrizada; não registra consulta nem resultados."""
+def _message_matches(connection, sql, parameters):
+    try:
+        return connection.execute(sql, parameters)
+    except sqlite3.OperationalError as exc:
+        if exc.sqlite_errorcode != sqlite3.SQLITE_ERROR:
+            raise
+        raise InvalidSearch("Consulta de pesquisa inválida.") from exc
+
+
+MESSAGE_MATCHES = """
+    FROM message_search AS s
+    JOIN conversations AS c ON c.id = s.conversation_id
+    WHERE message_search MATCH ?
+"""
+
+
+def search_messages(connection, query, limit=50, *, offset=0):
+    """Pesquisa FTS5 parametrizada por mensagem, em ordem determinística."""
     if not query.strip():
         return []
     if not 1 <= limit <= 100:
         raise ValueError("Limite inválido.")
-    try:
-        return connection.execute("""
-            SELECT c.id AS conversation_id, c.title, s.node_id,
-                   snippet(message_search, 2, '', '', '…', 24) AS excerpt
-            FROM message_search AS s
-            JOIN conversations AS c ON c.id = s.conversation_id
-            WHERE message_search MATCH ?
-            ORDER BY rank LIMIT ?
-        """, (query, limit)).fetchall()
-    except sqlite3.OperationalError as exc:
-        # Não repassar a expressão ao chamador ou aos logs.
-        raise InvalidSearch("Consulta de pesquisa inválida.") from exc
+    return _message_matches(connection, """
+        SELECT c.id AS conversation_id, c.title, s.node_id,
+               snippet(message_search, 2, '', '', '…', 24) AS excerpt
+    """ + MESSAGE_MATCHES + "ORDER BY rank, c.id, s.node_id LIMIT ? OFFSET ?",
+        (query, limit, offset)).fetchall()
+
+
+def message_match_count(connection, query):
+    if not query.strip():
+        return 0
+    return _message_matches(connection, "SELECT count(*) " + MESSAGE_MATCHES, (query,)).fetchone()[0]
+
+
+def _title_key(value):
+    if value is None:
+        return ""
+    return "".join(character for character in unicodedata.normalize("NFD", value.casefold())
+                   if unicodedata.category(character) != "Mn")
+
+
+def conversation_catalog(connection, *, query, mode, offset, limit, exclude_page, exclude_project):
+    """Retorna uma linha por conversa e aplica exclusões antes da paginação."""
+    clauses, parameters = [], []
+    execute = connection.execute
+    if query and mode == "title":
+        connection.create_function("title_key", 1, _title_key, deterministic=True)
+        clauses.append("instr(title_key(c.title), ?) > 0")
+        parameters.append(_title_key(query))
+    elif query:
+        clauses.append("c.id IN (SELECT conversation_id FROM message_search WHERE message_search MATCH ?)")
+        parameters.append(query)
+
+        def execute(sql, values):
+            return _message_matches(connection, sql, values)
+
+    if exclude_page is not None:
+        clauses.append("""NOT EXISTS (SELECT 1 FROM page_conversations pc
+                         WHERE pc.page_id=? AND pc.conversation_id=c.id)""")
+        parameters.append(exclude_page)
+    if exclude_project is not None:
+        clauses.append("""NOT EXISTS (SELECT 1 FROM conversation_projects cp
+                         WHERE cp.project_id=? AND cp.conversation_id=c.id)""")
+        parameters.append(exclude_project)
+
+    source = " FROM conversations c"
+    if clauses:
+        source += " WHERE " + " AND ".join(clauses)
+    total = execute("SELECT count(*)" + source, parameters).fetchone()[0]
+    rows = execute("SELECT c.id, c.title, c.created_at, c.updated_at" + source
+                   + " ORDER BY c.updated_at DESC, c.id LIMIT ? OFFSET ?",
+                   (*parameters, limit, offset)).fetchall()
+    return total, rows
 
 
 def conversation_projects(connection: sqlite3.Connection, conversation_id: str) -> list[sqlite3.Row]:

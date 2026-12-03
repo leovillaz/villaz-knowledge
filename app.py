@@ -7,10 +7,10 @@ from pathlib import Path
 
 import streamlit as st
 
+from villaz_knowledge.domain_database import open_domain_database
 from villaz_knowledge.queries import InvalidSearch, conversation_paths, open_readonly, search_messages
 from villaz_knowledge.presentation import environment_label, safe_markdown
-from villaz_knowledge.web_knowledge import (conversation_projects_panel, documents_page,
-                                             open_domain_database, projects_page)
+from villaz_knowledge.web_knowledge import conversation_projects_panel, documents_page, projects_page
 from villaz_knowledge.web_core import core_page
 
 

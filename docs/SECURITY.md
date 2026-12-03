@@ -2,10 +2,25 @@
 
 O projeto processa dados potencialmente pessoais. Banco SQLite, WAL/SHM, exportações, backups, chaves, certificados privados e credenciais devem permanecer fora do Git. `.gitignore` não remove conteúdo já rastreado ou histórico; audite os commits e referências antes de publicar.
 
-Por padrão, a aplicação escuta em loopback e não implementa autenticação nem controle multiusuário. Para acesso pela rede, utilize proxy HTTPS autenticado, controle os clientes e mantenha Streamlit inacessível diretamente. A pré-visualização desativa HTML ativo e neutraliza imagens remotas conforme a implementação atual; não trate isso como garantia contra todas as formas de conteúdo malicioso. Proteja o sistema operacional e mantenha dependências atualizadas.
+A interface Streamlit escuta em loopback e depende de um proxy HTTPS autenticado para acesso pela rede. Mantenha Streamlit inacessível diretamente. A pré-visualização desativa HTML ativo e neutraliza imagens remotas conforme a implementação atual; não trate isso como garantia contra todas as formas de conteúdo malicioso. Proteja o sistema operacional e mantenha dependências atualizadas.
 
 Backups podem conter todo o histórico e documentos. Use criptografia, armazene a chave privada separadamente e teste a recuperação; TLS não cifra o banco em repouso. Evite publicar logs, capturas de tela ou relatórios que exponham conteúdo.
 
 Não existe canal privado de vulnerabilidades confirmado neste projeto. Até o proprietário definir um, não publique detalhes exploráveis em issues públicas; contate o proprietário por um canal privado previamente combinado.
 
 Não acesse o banco PRD em desenvolvimento ou testes. As pendências de proteção criptográfica de snapshots locais e da unidade de recuperação permanecem abertas; consulte [estado](PROJECT_STATUS.md).
+
+## Administrador da API e do frontend React
+
+A CLI provisiona um único administrador com Argon2id. O SQLite de autenticação guarda o hash da senha, o contador de tentativas e os hashes dos identificadores de sessão. Mantenha esse banco e seus arquivos auxiliares fora do Git.
+
+As novas sessões expiram no máximo 30 dias após o login. O timeout por inatividade vem desativado e pode ser habilitado com `VILLAZ_AUTH_IDLE_SECONDS`. A atividade na API pode renovar apenas o prazo de inatividade, até o limite absoluto. O login gera um novo identificador e revoga a sessão anterior apresentada pelo navegador. O logout revoga a sessão no servidor. Após cinco tentativas de login em uma janela de cinco minutos, novas tentativas recebem HTTP 429 até o fim da janela. Um login bem-sucedido zera o contador.
+
+O navegador recebe a sessão em um cookie persistente por 30 dias, com HttpOnly e SameSite=Strict. Sob HTTPS, o cookie também usa Secure e o prefixo `__Host-`. Operações autenticadas de escrita exigem a origem configurada e o token CSRF da sessão. O login também exige a origem configurada. A API valida o `Host` e, quando enviado, o `Origin` também nas leituras. A documentação HTTP fica desativada. As respostas incluem `Cache-Control: no-store` e cabeçalhos que impedem inclusão em frames e interpretação do corpo como outro tipo de conteúdo.
+
+A API limita o corpo recebido a 16 KiB no login, 256 KiB nas operações comuns e 24.262.144 bytes na criação e edição de páginas para acomodar Markdown escapado em JSON. O limite vale para corpos com ou sem `Content-Length`. Erros de validação e de SQLite retornam mensagens genéricas que omitem valores recebidos e detalhes internos. Na leitura, na prévia e nas conversas, o React suprime HTML e renderiza imagens e links externos como texto.
+
+Se uma operação detectar uma sessão expirada, o frontend pede nova autenticação e preserva os rascunhos na memória da aba. O logout e o fechamento da aba descartam esse estado. Consulte [Configuração](CONFIGURATION.md) para os requisitos de transporte.
+
+
+O banco de autenticação requer política própria de backup e recuperação, com cópia protegida, teste de restauração isolada e decisão explícita sobre revogação das sessões após recuperar uma cópia. Uma cópia antiga pode conter sessões que já haviam sido revogadas. O administrador local pode acessar o acervo autenticado. A autenticação atual não substitui regras de isolamento multiusuário.

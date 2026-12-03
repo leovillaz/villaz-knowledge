@@ -1,6 +1,6 @@
 # Instalação
 
-Ambiente verificado: Linux, Python 3.12 e SQLite com FTS5. O pacote declara Python >= 3.12 e Streamlit >= 1.40, < 2; isso não certifica todas as versões ou outros sistemas. O Streamlit é necessário para a interface. O backup automatizado requer Linux, GnuPG e uma montagem adequada; consulte [Backup](BACKUP.md).
+Ambiente verificado: Linux, Python 3.12 e SQLite com FTS5. O pacote declara Python >= 3.12 e Streamlit >= 1.44, < 2; isso não certifica todas as versões ou outros sistemas. O extra `web` instala a interface Streamlit. O backup automatizado requer Linux, GnuPG e uma montagem adequada; consulte [Backup](BACKUP.md).
 
 ## Instalação local
 
@@ -71,3 +71,49 @@ Execute primeiro com dados sintéticos. A importação é transacional por conve
 Para execução contínua, revise o [modelo systemd](../deploy/villaz-knowledge.service.example) e o procedimento de [operação](OPERATION.md). Para acesso HTTPS, configure Caddy e autenticação antes de liberar acesso à rede; veja [Configuração](CONFIGURATION.md). Backup e restauração são opcionais, mas indispensáveis para dados que não possam ser perdidos: veja [Backup](BACKUP.md).
 
 Antes de atualizar, faça backup recuperável, leia as alterações e teste a nova versão em uma cópia isolada. Atualize o ambiente virtual e reinicie o serviço somente após revisão. A versão do banco é verificada e versões incompatíveis são recusadas; migrações são explícitas. Se FTS5 falhar, instale uma distribuição Python/SQLite que o inclua. Em erro de banco, verifique caminho, permissões do diretório e versão; não apague WAL/SHM. Para erro de porta, escolha outra porta livre e ajuste o proxy correspondente.
+
+## API autenticada e frontend React
+
+Para reproduzir a instalação da CI, use Python 3.12 e a versão de Node indicada em `frontend/.nvmrc`. Em um checkout limpo, prepare o ambiente:
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: --no-deps \
+  -r deploy/requirements-lock.txt -r deploy/requirements-api-lock.txt \
+  -r deploy/requirements-test-lock.txt
+.venv/bin/python -m pip install --no-index --no-build-isolation -e '.[web,api,test]'
+.venv/bin/python -m pip check
+(cd frontend && nvm use && npm ci && npm test && npm run build)
+```
+
+Se o Node já estiver no PATH, confira a versão com `node --version`. Para API sem Streamlit, em outro ambiente use apenas `requirements-api-lock.txt` e o extra `api`. Para rodar REST nesse ambiente, acrescente `requirements-test-lock.txt` e o extra `test`. O lock `requirements-lock.txt` atende à release Streamlit.
+
+Para DEV, aponte `VILLAZ_DATABASE` para um SQLite v4 **sintético** já inicializado sob `/mnt/DADOS/villaz-knowledge-environments/dev`. Use o caminho real resolvido para o banco e um caminho novo para as credenciais.
+
+```bash
+export VILLAZ_ENV=dev
+export VILLAZ_DATABASE=/mnt/DADOS/villaz-knowledge-environments/dev/knowledge.sqlite3
+export VILLAZ_AUTH_DATABASE=/mnt/DADOS/villaz-knowledge-environments/dev/auth.sqlite3
+export VILLAZ_AUTH_ORIGIN=http://127.0.0.1:5173
+export VILLAZ_AUTH_ALLOW_HTTP=1
+.venv/bin/python -m villaz_knowledge.auth provision
+```
+
+O provisionamento pede e confirma uma senha de 12 a 1024 caracteres em um terminal interativo. Ele cria um SQLite separado com permissão `0600` e recusa sobrescrever credenciais existentes. Execute o comando como o usuário que rodará a API.
+
+Em terminais com o ambiente DEV configurado, inicie a API e o frontend:
+
+```bash
+.venv/bin/python -m uvicorn villaz_knowledge.api.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
+(cd frontend && npm run dev)
+```
+
+Abra `http://127.0.0.1:5173`. Para desenvolvimento a partir de outra máquina, mantenha API e Vite em loopback na máquina DEV e encaminhe apenas o Vite:
+
+```bash
+ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 usuario@host-dev
+```
+
+Use a mesma URL local no navegador. Se a porta local precisar mudar, ajuste também `VILLAZ_AUTH_ORIGIN` para a origem efetivamente exibida no navegador. O host no comando SSH identifica a máquina DEV, enquanto o host HTTP permanece `127.0.0.1`.
+
+O proxy Vite mantém o cabeçalho `Host` da origem e encaminha `/api` à porta 8000. O endpoint público de liveness é `GET /api/v1/health` na mesma origem e retorna apenas `{"status":"ok"}`. Consulte [Configuração](CONFIGURATION.md) para HTTPS.
