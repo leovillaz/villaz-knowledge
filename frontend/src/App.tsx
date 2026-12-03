@@ -9,10 +9,11 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import Editor from './Editor'
 import CreateDialog from './CreateDialog'
-import ManageDialog from './ManageDialog'
+import ManageDialog, { type Tab } from './ManageDialog'
+import ContextMenu from './ContextMenu'
+import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
 import Library from './Library'
 import { FolderKanban } from 'lucide-react'
-import { Settings2 } from 'lucide-react'
 import { Plus } from 'lucide-react'
 
 import {
@@ -57,6 +58,7 @@ function Tree({
   depth = 0,
   ancestors = [],
   matching,
+  renderMenu,
 }: {
   nodes: PageNode[]
   parent?: string | null
@@ -65,6 +67,7 @@ function Tree({
   depth?: number
   ancestors?: string[]
   matching?: Set<string>
+  renderMenu: (node: PageNode) => ReactNode
 }) {
   const [collapsed, setCollapsed] = useState<string[]>([])
 
@@ -105,6 +108,7 @@ function Tree({
                 <FileText size={15} />
                 <span>{node.title}</span>
               </button>
+              {renderMenu(node)}
             </div>
 
             {hasChildren && open && (
@@ -116,6 +120,7 @@ function Tree({
                 depth={depth + 1}
                 ancestors={[...ancestors, node.id]}
                 matching={matching}
+                renderMenu={renderMenu}
               />
             )}
           </div>
@@ -191,9 +196,17 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     useState<'pages' | 'projects' | 'conversations'>('pages')
   const [conversationToOpen, setConversationToOpen] = useState('')
   const [pageToOpen, setPageToOpen] = useState('')
-  const [managing, setManaging] = useState(false)
-  const [creating, setCreating] =
-    useState<'workspace' | 'page' | null>(null)
+  const [managing, setManaging] = useState<Tab | null>(null)
+  const [workspaceAction, setWorkspaceAction] = useState<{
+    target: Workspace; operation: WorkspaceOperation
+  } | null>(null)
+  const [creating, setCreating] = useState<{
+    kind: 'workspace' | 'page'; root?: boolean; child?: boolean
+  } | null>(null)
+  const [pageAction, setPageAction] = useState<{
+    id: string; action: Tab | 'edit' | 'child'
+  } | null>(null)
+  const [treeRefresh, setTreeRefresh] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [tagRefresh, setTagRefresh] = useState(0)
   const [workspaceTags, setWorkspaceTags] = useState<PageTag[]>([])
@@ -212,8 +225,8 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     api.workspaces(controller.signal).then(spaces => {
       if (controller.signal.aborted) return
       setWorkspaces(spaces)
-      setWorkspace(current => current
-        || spaces.find(w => w.name === 'Principal')?.id
+      setWorkspace(current => spaces.some(item => item.id === current) ? current
+        : spaces.find(w => w.name === 'Principal')?.id
         || spaces[0]?.id || ''
       )
       if (!spaces.length) setLoading(false)
@@ -228,12 +241,11 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }, [active])
 
   useEffect(() => {
-    if (!workspace) return
     setPages([])
     setSelected('')
     setPage(null)
     setError('')
-    setLoading(true)
+    setLoading(Boolean(workspace))
     setResults([])
     setWorkspaceTags([])
     setTagIds([])
@@ -253,7 +265,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         .filter(n => n.parent_id === null)
         .sort((a, b) => a.position - b.position)[0]
 
-      setSelected(current => current || root?.id || nodes[0]?.id || '')
+      setSelected(current => nodes.some(node => node.id === current) ? current : root?.id || nodes[0]?.id || '')
       if (!nodes.length) setLoading(false)
     }).catch(err => {
       if (!controller.signal.aborted) {
@@ -263,7 +275,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     })
 
     return () => controller.abort()
-  }, [active, workspace])
+  }, [active, workspace, treeRefresh])
 
   useEffect(() => {
     if (!active || !selected || editing) return
@@ -370,6 +382,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
   function openConversation(id: string) {
     if (editing) return
+    setPageAction(null)
     setConversationToOpen(id)
     setView('conversations')
     setSidebar(false)
@@ -384,11 +397,61 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
   function selectPage(id: string) {
     if (editing) return
+    setPageAction(null)
     setView('pages')
     if (selected !== id) setLoading(true)
     setSelected(id)
     setRevision(null)
     setSidebar(false)
+  }
+
+  useEffect(() => {
+    if (!pageAction || view !== 'pages' || loading || page?.document_id !== pageAction.id) return
+    setPageAction(null)
+    if (pageAction.action === 'edit') setEditing(true)
+    else if (pageAction.action === 'child') setCreating({ kind: 'page', child: true })
+    else setManaging(pageAction.action)
+  }, [pageAction, view, loading, page])
+
+  function openWorkspace(id: string) {
+    setPageAction(null)
+    setPageToOpen('')
+    setQuery('')
+    setView('pages')
+    setWorkspace(id)
+    setSidebar(false)
+  }
+
+  function workspaceMenu(target: Workspace) {
+    const open = (operation: WorkspaceOperation) => setWorkspaceAction({ target, operation })
+    return <ContextMenu label={`Ações do workspace ${target.name}`} disabled={!session || editing}
+      actions={[
+        { label: 'Renomear', run: () => open('rename') },
+        { label: 'Criar página', run: () => {
+          openWorkspace(target.id)
+          setCreating({ kind: 'page', root: true })
+        } },
+        ...(workspaces.length > 1 ? [{ label: 'Mover página existente', run: () => open('transfer') }] : []),
+        { label: 'Abrir lixeira', run: () => {
+          openWorkspace(target.id)
+          setManaging('trash')
+        } },
+        { label: 'Excluir workspace vazio', run: () => open('delete') },
+      ]} />
+  }
+
+  function pageMenu(node: { id: string; title: string }) {
+    const actions: [string, Tab | 'edit' | 'child'][] = [
+      ['Editar', 'edit'], ['Criar subpágina', 'child'], ['Mover', 'move'], ['Ordenar', 'order'],
+      ['Gerenciar tags', 'tags'], ['Gerenciar referências', 'links'], ['Associar projeto', 'project'],
+      ['Gerenciar conversas de origem', 'sources'], ['Histórico de revisões', 'history'],
+      ['Enviar à lixeira', 'discard'],
+    ]
+    return <ContextMenu label={`Ações da página ${node.title}`} disabled={!session || editing || loading}
+      actions={actions.map(([label, action]) => ({ label, run: () => {
+        selectPage(node.id)
+        setPageAction({ id: node.id, action })
+      } }))} />
   }
 
   useEffect(() => {
@@ -431,11 +494,18 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         <ManageDialog
           active={active}
           workspace={workspace}
-          page={page}
+          page={managing === 'trash' ? null : page}
+          tab={managing}
+          onPreview={setRevision}
+          onTagsChanged={(linked, available) => {
+            setTags(linked)
+            setWorkspaceTags(available)
+            setTagRefresh(old => old + 1)
+          }}
           tags={tags}
           relations={relations}
           revisions={revisions}
-          onClose={() => setManaging(false)}
+          onClose={() => setManaging(null)}
           onChanged={async preferred => {
             const nodes = await api.pages(workspace)
 
@@ -469,21 +539,39 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         />
       )}
 
+      {workspaceAction && (
+        <WorkspaceDialog active={active} workspace={workspaceAction.target} operation={workspaceAction.operation}
+          others={workspaces.filter(item => item.id !== workspaceAction.target.id)}
+          onClose={() => setWorkspaceAction(null)}
+          onChanged={(item, deleted) => {
+            const next = workspaces.flatMap(old => old.id === item.id ? (deleted ? [] : [item]) : [old])
+              .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+            setWorkspaces(next)
+            if (deleted && workspace === item.id) openWorkspace(next[0]?.id || '')
+          }}
+          onTransfer={moved => {
+            openWorkspace(moved.workspace_id)
+            setPageToOpen(moved.document_id)
+            setTreeRefresh(old => old + 1)
+          }}
+        />
+      )}
+
       {creating && (
         <CreateDialog
           active={active}
-          kind={creating}
+          kind={creating.kind}
           workspace={workspace}
           workspaceName={workspaceName}
-          parentId={page?.document_id || ''}
+          parentId={creating.root ? '' : page?.document_id || ''}
+          initialChild={creating.child}
           parentTitle={page?.title || ''}
           onClose={() => setCreating(null)}
           onWorkspace={created => {
             setWorkspaces(old => [...old, created].sort(
               (a, b) => a.name.localeCompare(b.name, 'pt-BR')
             ))
-            setQuery('')
-            setWorkspace(created.id)
+            openWorkspace(created.id)
           }}
           onPage={async created => {
             const nodes = await api.pages(workspace)
@@ -559,7 +647,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             aria-label="Criar workspace"
             title="Criar workspace"
             disabled={editing || !session}
-            onClick={() => setCreating('workspace')}
+            onClick={() => setCreating({ kind: 'workspace' })}
           >
             <Plus size={17} />
           </button>
@@ -567,20 +655,14 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
         <nav className="workspace-list" aria-label="Workspaces">
           {workspaces.map(w => (
-            <button
-              key={w.id}
-              className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
-              disabled={editing}
-              onClick={() => {
-                setQuery('')
-                setView('pages')
-                setWorkspace(w.id)
-                setSidebar(false)
-              }}
-            >
-              <Folder size={17} />
-              {w.name}
-            </button>
+            <div className="context-row" key={w.id}>
+              <button className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
+                disabled={editing} onClick={() => openWorkspace(w.id)}>
+                <Folder size={17} />
+                <span>{w.name}</span>
+              </button>
+              {workspaceMenu(w)}
+            </div>
           ))}
         </nav>
 
@@ -593,7 +675,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             aria-label="Criar página"
             title="Criar página ou subpágina"
             disabled={editing || !workspace || loading}
-            onClick={() => setCreating('page')}
+            onClick={() => setCreating({ kind: 'page' })}
           >
             <Plus size={17} />
           </button>
@@ -641,6 +723,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               selected={selected}
               onSelect={selectPage}
               matching={matching}
+              renderMenu={pageMenu}
             />
           )}
           {!!tagIds.length && !matching && !filterError && (
@@ -680,6 +763,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             view={view}
             navigation={mobileMenu}
             initialConversation={conversationToOpen}
+            workspaces={workspaces}
             onOpenConversation={openConversation}
             onOpenPage={(ws, id) => {
               setPageToOpen(id)
@@ -709,15 +793,6 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               </button>
             ) : <kbd>CTRL K</kbd>}
           </div>
-
-          <button
-            className="hud-button"
-            disabled={!workspace || editing || loading}
-            onClick={() => setManaging(true)}
-          >
-            <Settings2 size={16} />
-            Gerenciar
-          </button>
 
           <span className={`status-pill ${session ? 'online' : ''}`}>
             <span className="status-dot" /> {environment}
@@ -762,9 +837,24 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         {loading && <div className="loading">CARREGANDO KNOWLEDGE CORE...</div>}
 
         {!loading && !page && !error && (
-          <Panel title="KNOWLEDGE CORE">
-            <p className="muted">Este workspace não possui páginas ativas.</p>
-          </Panel>
+          <section className="hud-panel workspace-empty">
+            <BookOpen size={32} />
+            <h1>{workspace ? workspaceName : 'Nenhum workspace'}</h1>
+            <p className="muted">{workspace ? 'Este workspace ainda não tem páginas ativas.' : 'Crie um workspace para organizar suas páginas.'}</p>
+            <div className="editor-controls">
+              <button className="hud-button primary" disabled={!active} onClick={() => setCreating(
+                workspace ? { kind: 'page', root: true } : { kind: 'workspace' }
+              )}><Plus size={16} /> {workspace ? 'Criar página' : 'Criar workspace'}</button>
+              {workspace && workspaces.length > 1 && (
+                <button className="hud-button" disabled={!active} onClick={() => {
+                  const target = workspaces.find(item => item.id === workspace)
+                  if (target) setWorkspaceAction({ target, operation: 'transfer' })
+                }}>Mover página existente</button>
+              )}
+              {workspace && <button className="hud-button" disabled={!active}
+                onClick={() => setManaging('trash')}>Abrir lixeira</button>}
+            </div>
+          </section>
         )}
 
         {!loading && page?.document_id === selected && (
@@ -775,6 +865,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                 {workspaceName}
                 <ChevronRight size={14} />
                 {page.title}
+                {pageMenu({ id: page.document_id, title: page.title })}
               </div>
 
               <div className="page-title">
@@ -815,7 +906,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               <section className="document-panel hud-panel">
                 <header className="panel-heading">
                   <BookOpen size={17} />
-                  {revision ? `REVISÃO ${revision.revision}` : 'CONTEÚDO DA PÁGINA'}
+                  {revision ? `VISUALIZAÇÃO DA REVISÃO ${revision.revision}` : 'CONTEÚDO DA PÁGINA'}
                   {!revision && (
                     <button
                       className="text-button hud-button primary"

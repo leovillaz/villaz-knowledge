@@ -27,18 +27,56 @@ class DuplicateWorkspace(ValueError):
     pass
 
 
-def create_workspace(db, name):
+class WorkspaceConflict(ValueError):
+    pass
+
+
+def _workspace_name(name):
     knowledge._required(name, 'Nome')
-    name = unicodedata.normalize('NFC', name.strip())
-    identifier, now = str(uuid4()), knowledge._now()
+    return unicodedata.normalize('NFC', name.strip())
+
+
+@contextmanager
+def _unique_workspace_name():
     try:
-        with knowledge._atomic(db):
-            db.execute('INSERT INTO workspaces VALUES (?, ?, ?, ?, ?)', (identifier, name, name.casefold(), now, now))
+        yield
     except sqlite3.IntegrityError as exc:
-        if getattr(exc, 'sqlite_errorcode', None) == sqlite3.SQLITE_CONSTRAINT_UNIQUE and 'workspaces.name_key' in str(exc):
+        if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE and 'workspaces.name_key' in str(exc):
             raise DuplicateWorkspace('Já existe um workspace com esse nome.') from exc
         raise
+
+
+def create_workspace(db, name):
+    name = _workspace_name(name)
+    identifier, now = str(uuid4()), knowledge._now()
+    with _unique_workspace_name(), knowledge._atomic(db):
+        db.execute('INSERT INTO workspaces VALUES (?, ?, ?, ?, ?)', (identifier, name, name.casefold(), now, now))
     return identifier
+
+
+def _get_workspace(db, identifier):
+    return knowledge._get(db, 'SELECT id, name FROM workspaces WHERE id=?', (identifier,))
+
+
+def rename_workspace(db, identifier, name, *, expected_name):
+    name = _workspace_name(name)
+    with _unique_workspace_name(), _write(db):
+        if _get_workspace(db, identifier)['name'] != expected_name:
+            raise WorkspaceConflict('O nome do workspace mudou. Recarregue a lista.')
+        db.execute('UPDATE workspaces SET name=?, name_key=?, updated_at=? WHERE id=?',
+                   (name, name.casefold(), knowledge._now(), identifier))
+        return _get_workspace(db, identifier)
+
+
+def delete_workspace(db, identifier, *, confirmation):
+    with _write(db):
+        if _get_workspace(db, identifier)['name'] != confirmation:
+            raise WorkspaceConflict('Digite o nome atual do workspace para confirmar.')
+        if db.execute('SELECT 1 FROM pages WHERE workspace_id=? LIMIT 1', (identifier,)).fetchone():
+            raise WorkspaceConflict('O workspace possui páginas ativas ou na lixeira.')
+        if db.execute('SELECT 1 FROM tags WHERE workspace_id=? LIMIT 1', (identifier,)).fetchone():
+            raise WorkspaceConflict('O workspace possui tags cadastradas.')
+        db.execute('DELETE FROM workspaces WHERE id=?', (identifier,))
 
 
 def list_workspaces(db):
@@ -116,6 +154,52 @@ def move_page(db, identifier, parent, position, *, expected_location=None):
             _positions(db, _siblings(db, workspace, old_parent, identifier))
         target.insert(position, identifier)
         _positions(db, target)
+        return get_page(db, identifier)
+
+
+_SUBTREE = """WITH RECURSIVE subtree(id) AS (
+    SELECT ?
+    UNION
+    SELECT p.document_id FROM pages p JOIN subtree ON p.parent_id=subtree.id
+    WHERE p.workspace_id=?
+) """
+
+
+def transfer_page(db, identifier, destination, *, expected_location):
+    """Move a subárvore para a raiz de outro workspace, preservando vínculos compatíveis."""
+    with _write(db):
+        page = get_page(db, identifier)
+        source = page['workspace_id']
+        if page['status'] != 'active' or (source, page['parent_id'], page['position']) != expected_location:
+            raise WorkspaceConflict('A página mudou de localização ou foi enviada à lixeira. Recarregue a árvore.')
+        if source == destination:
+            raise WorkspaceConflict('Escolha outro workspace para transferir a página.')
+        _get_workspace(db, destination)
+        subtree = (identifier, source)
+        if db.execute(_SUBTREE + 'SELECT 1 FROM page_tags WHERE page_id IN subtree LIMIT 1', subtree).fetchone():
+            raise WorkspaceConflict('A subárvore possui tags do workspace de origem.')
+        if db.execute(_SUBTREE + """
+            SELECT 1 FROM page_references
+            WHERE workspace_id=? AND (source_id IN subtree) <> (target_id IN subtree)
+            LIMIT 1
+        """, (*subtree, source)).fetchone():
+            raise WorkspaceConflict('A subárvore possui referências ou backlinks para páginas que ficariam na origem.')
+
+        destination_siblings = _siblings(db, destination, None)
+        _positions(db, _siblings(db, source, page['parent_id'], identifier))
+        _positions(db, destination_siblings)
+        # As chaves compostas são verificadas no commit, após mover páginas e referências.
+        db.execute('PRAGMA defer_foreign_keys=ON')
+        db.execute(_SUBTREE + """
+            UPDATE page_references SET workspace_id=?
+            WHERE workspace_id=? AND source_id IN subtree
+        """, (*subtree, destination, source))
+        db.execute(_SUBTREE + """
+            UPDATE pages SET workspace_id=?, updated_at=?,
+                parent_id=CASE WHEN document_id=? THEN NULL ELSE parent_id END,
+                position=CASE WHEN document_id=? THEN ? ELSE position END
+            WHERE document_id IN subtree
+        """, (*subtree, destination, knowledge._now(), identifier, identifier, len(destination_siblings)))
         return get_page(db, identifier)
 
 

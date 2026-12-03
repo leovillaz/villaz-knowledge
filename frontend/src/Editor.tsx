@@ -6,6 +6,7 @@ import {
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ApiError, type Page } from './api'
+import { formatMarkdownList } from './markdownLists'
 import { savePage } from './mutations'
 
 type Mode = 'edit' | 'preview' | 'split'
@@ -14,12 +15,12 @@ const tools = [
   { label: 'Negrito', icon: Bold, before: '**', after: '**', text: 'Texto' },
   { label: 'Itálico', icon: Italic, before: '*', after: '*', text: 'Texto' },
   { label: 'Título', icon: Heading2, before: '\n## ', after: '\n', text: 'Título' },
-  { label: 'Lista', icon: List, before: '\n- ', after: '', text: 'Item' },
-  { label: 'Checklist', icon: ListChecks, before: '\n- [ ] ', after: '', text: 'Tarefa' },
+  { label: 'Lista', icon: List, list: 'bullet' },
+  { label: 'Tarefas', icon: ListChecks, list: 'task' },
   { label: 'Código', icon: Code, before: '\n```\n', after: '\n```\n', text: 'código' },
   { label: 'Citação', icon: Quote, before: '\n> ', after: '', text: 'Citação' },
   { label: 'Tabela', icon: Table2, before: '\n', after: '\n', text: '| Item | Valor |\n| --- | --- |\n| Exemplo | Valor |' },
-]
+] as const
 
 export default function Editor({
   page,
@@ -83,6 +84,18 @@ export default function Editor({
         start + before.length,
         start + before.length + selected.length,
       )
+    })
+  }
+
+  function formatList(task: boolean) {
+    const input = field.current
+    if (!input) return
+    const direction = input.selectionDirection
+    const formatted = formatMarkdownList(input.value, input.selectionStart, input.selectionEnd, task)
+    setContent(formatted.content)
+    requestAnimationFrame(() => {
+      input.focus()
+      input.setSelectionRange(formatted.start, formatted.end, direction)
     })
   }
 
@@ -183,7 +196,7 @@ export default function Editor({
                 disabled={saving}
                 onMouseDown={e => e.preventDefault()}
                 onClick={() =>
-                  insert(tool.before, tool.after, tool.text)
+                  'list' in tool ? formatList(tool.list === 'task') : insert(tool.before, tool.after, tool.text)
                 }
               >
                 <tool.icon size={18} />

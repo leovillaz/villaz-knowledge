@@ -1,4 +1,4 @@
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Authentication from './Authentication'
@@ -309,17 +309,17 @@ describe('Sessão e editor', () => {
       if (!path.startsWith('/conversations?')) return
       const params = new URLSearchParams(path.split('?')[1])
       expect(params.get('exclude_project_id')).toBe('p')
-      if (linked) return json({ total: 0, items: [] })
+      if (linked) return json({ contract: 'catalog-v1', total: 0, items: [] })
       if (params.get('q') === 'antiga') return oldSearch.promise
-      if (params.get('q') === 'nova') return json({ total: 1, items: [{ id: 'last', title: 'Resultado novo' }] })
-      return json({ total: 51, items: params.get('offset') === '50'
+      if (params.get('q') === 'nova') return json({ contract: 'catalog-v1', total: 1, items: [{ id: 'last', title: 'Resultado novo' }] })
+      return json({ contract: 'catalog-v1', total: 51, items: params.get('offset') === '50'
         ? [{ id: 'second', title: 'Página dois do catálogo' }]
         : [{ id: 'first', title: 'Opção da primeira página' }] })
     })
     render(<Authentication />)
     await signIn()
     fireEvent.click(await screen.findByRole('button', { name: 'Projetos' }))
-    fireEvent.click(await screen.findByRole('button', { name: /Projeto sintético/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Projeto sintético/ }))
     const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Conversa para associar' })
     await screen.findByRole('option', { name: 'Opção da primeira página' })
     fireEvent.change(select, { target: { value: 'first' } })
@@ -336,12 +336,53 @@ describe('Sessão e editor', () => {
       target: { value: 'content' },
     })
     await screen.findByRole('option', { name: 'Resultado novo' })
-    await act(async () => oldSearch.resolve(json({ total: 1, items: [{ id: 'old', title: 'Resposta antiga' }] })))
+    await act(async () => oldSearch.resolve(json({ contract: 'catalog-v1', total: 1, items: [{ id: 'old', title: 'Resposta antiga' }] })))
     expect(screen.queryByRole('option', { name: 'Resposta antiga' })).toBeNull()
     fireEvent.change(select, { target: { value: 'last' } })
     fireEvent.click(screen.getByRole('button', { name: 'Associar conversa' }))
     await screen.findByText('Nenhum resultado encontrado.')
     expect(mutations(fetchMock, 'POST', '/projects/p/conversations/last')).toHaveLength(1)
+  })
+
+  it('oferece criar workspace após excluir o último workspace vazio', async () => {
+    const fetchMock = mockApi((path, options) => {
+      if (path === '/workspaces/workspace/pages') return json([])
+      if (path === '/workspaces/workspace' && options.method === 'DELETE') return json({ status: 'ok' })
+    })
+    render(<Authentication />)
+    await signIn()
+    await screen.findByRole('heading', { name: 'Principal' })
+    fireEvent.click(screen.getByRole('button', { name: 'Ações do workspace Principal' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir workspace vazio' }))
+    const modal = within(screen.getByRole('dialog'))
+    const submit = modal.getByRole<HTMLButtonElement>('button', { name: 'Excluir workspace vazio' })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(modal.getByLabelText('Digite o nome do workspace para confirmar'), {
+      target: { value: 'Principal' },
+    })
+    fireEvent.click(submit)
+    await screen.findByRole('heading', { name: 'Nenhum workspace' })
+    expect(within(screen.getByRole('main')).getByRole('button', { name: 'Criar workspace' })).toBeTruthy()
+    expect(mutations(fetchMock, 'DELETE', '/workspaces/workspace')).toHaveLength(1)
+  })
+
+  it('mostra a incompatibilidade quando a API antiga ignora o filtro ou devolve um array', async () => {
+    mockApi(path => {
+      if (path.startsWith('/conversations/search?')) return json([{ id: 'old', title: 'Acerto antigo' }])
+      if (path.startsWith('/conversations?')) return json({ total: 1, items: [{ id: 'old', title: 'Registro sem filtro' }] })
+    })
+    render(<Authentication />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversas' }))
+    expect(await screen.findByText(/Pesquisa incompatível com a API/)).toBeTruthy()
+    const input = screen.getByRole('textbox', { name: 'Pesquisar conversas' })
+    fireEvent.change(input, { target: { value: 'maçã' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Campo da pesquisa de conversas' }), {
+      target: { value: 'content' },
+    })
+    expect(await screen.findByText(/Pesquisa incompatível com a API/)).toBeTruthy()
+    expect(screen.queryByText('Registro sem filtro')).toBeNull()
+    expect(screen.queryByText('Acerto antigo')).toBeNull()
   })
 
   it('abre o ramo correto e destaca o nó pesquisado, com fallback para mensagem ausente', async () => {
@@ -355,7 +396,7 @@ describe('Sessão e editor', () => {
         { id: 'sample', title: 'Exemplo', node_id: 'other', excerpt: 'Acerto alternativo' },
         { id: 'sample', title: 'Exemplo', node_id: 'missing', excerpt: 'Acerto indisponível' },
       ] })
-      if (path.startsWith('/conversations?')) return json({ total: 0, items: [] })
+      if (path.startsWith('/conversations?')) return json({ contract: 'catalog-v1', total: 0, items: [] })
       if (path === '/conversations/sample') return json({
         id: 'sample', title: 'Exemplo', current_path: 1, projects: [],
         paths: [[shared, message('other', 'Mensagem alternativa')], [shared, message('current', 'Ramo atual')]],

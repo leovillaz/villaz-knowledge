@@ -21,8 +21,7 @@ from villaz_knowledge.auth import (
 )
 from villaz_knowledge.database import SCHEMA_VERSION
 
-ABSOLUTE_SECONDS = 8 * 60 * 60
-IDLE_SECONDS = 30 * 60
+ABSOLUTE_SECONDS = 30 * 24 * 60 * 60
 LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW = 5 * 60
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -54,6 +53,13 @@ class LoginBody(BaseModel):
 
 def unavailable():
     return HTTPException(503, "Autenticação indisponível.")
+
+
+def idle_seconds():
+    value = os.environ.get("VILLAZ_AUTH_IDLE_SECONDS", "0")
+    if not re.fullmatch(r"[0-9]{1,7}", value) or int(value) > ABSOLUTE_SECONDS:
+        raise unavailable()
+    return int(value)
 
 
 def is_loopback(host):
@@ -130,6 +136,7 @@ def token_digest(token, purpose):
 
 
 def require_session(request: Request, transport: Transport = Depends(require_transport)):
+    idle = idle_seconds()
     with database() as db:
         administrator_hash(db)
         token = session_token(request, transport)
@@ -156,13 +163,15 @@ def require_session(request: Request, transport: Transport = Depends(require_tra
                     headers={"X-VillaZ-Auth-Error": "csrf"},
                 )
 
-        # A condição também impede renovar uma sessão revogada durante a validação.
-        changed = db.execute(
-            "UPDATE sessions SET idle_expires=max(idle_expires, ?) " + active_session,
-            (now + IDLE_SECONDS, *parameters),
-        )
-        if changed.rowcount != 1:
-            raise HTTPException(401, "Sessão ausente ou expirada.")
+        if idle:
+            # A condição impede renovar uma sessão revogada durante a validação.
+            changed = db.execute(
+                "UPDATE sessions SET idle_expires=min(absolute_expires, max(idle_expires, ?)) "
+                + active_session,
+                (now + idle, *parameters),
+            )
+            if changed.rowcount != 1:
+                raise HTTPException(401, "Sessão ausente ou expirada.")
     return session
 
 
@@ -178,6 +187,7 @@ def session_data(csrf, transport):
 def login(body: LoginBody, request: Request, response: Response,
           transport: Transport = Depends(require_transport)):
     require_origin(request, transport)
+    idle = idle_seconds()
     now = int(time.time())
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -215,7 +225,7 @@ def login(body: LoginBody, request: Request, response: Response,
         db.execute("DELETE FROM sessions WHERE absolute_expires<=? OR idle_expires<=?", (now, now))
         db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
                    (token_digest(token, b"session:").digest(), now + ABSOLUTE_SECONDS,
-                    now + IDLE_SECONDS))
+                    now + (idle or ABSOLUTE_SECONDS)))
         db.execute("UPDATE administrator SET attempts=0 WHERE id=1")
 
     response.set_cookie(transport.cookie, token, max_age=ABSOLUTE_SECONDS,

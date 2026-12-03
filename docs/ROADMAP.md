@@ -27,6 +27,9 @@ Evoluir para uma aplicação local multiusuário com administração centralizad
 - Papéis administrativos e comuns, workspaces privados e compartilhados, permissões de leitura e edição.
 - Propriedade e autorização de páginas, projetos e conversas. Isolamento de pesquisas e controle de acesso a referências, backlinks, tags, revisões e lixeira.
 - Auditoria administrativa, migração controlada de dados existentes e testes automatizados de isolamento.
+- Arquivamento de workspaces com estado próprio, recuperação e regras para o conteúdo arquivado. Definir a migração e a interação com autorização, filtros e pesquisa.
+- Ampliação da transferência entre workspaces para subárvores com tags locais ou referências que cruzem a fronteira da transferência. Definir o mapeamento de tags, o tratamento explícito de vínculos e as permissões de origem e destino.
+- Separar a revisão ativa, o contador monotônico de novas versões e o controle de concorrência. Ativar versões históricas sem duplicar snapshots e garantir histórico imutável, auditoria de cada mudança de versão ativa e migração compatível com os documentos existentes. Ativar versões 3 e 4 de um documento com histórico até a 4 deve deixar a próxima edição numerada como 5.
 
 A autorização será validada no backend, com menor privilégio e negação por padrão. A fase preservará o conhecimento existente e protegerá o conteúdo privado contra acesso cruzado, usando identidades locais sem provedor externo. O trabalho poderá exigir evolução do esquema e revisão transversal das regras de autorização.
 

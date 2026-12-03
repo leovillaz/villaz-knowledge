@@ -35,6 +35,14 @@ class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class WorkspaceRename(WorkspaceCreate):
+    expected_name: str
+
+
+class WorkspaceDelete(BaseModel):
+    confirmation: str
+
+
 class PageCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     content: str = Field(default="", max_length=2_000_000)
@@ -79,6 +87,10 @@ def writable_database(*, snapshot=False):
             raise HTTPException(
                 409, "Já existe um workspace com esse nome."
             ) from None
+
+        except core.WorkspaceConflict as exc:
+            db.rollback()
+            raise HTTPException(409, str(exc)) from None
 
         except knowledge.DuplicateAssociation:
             db.rollback()
@@ -137,6 +149,19 @@ def create_workspace(body: WorkspaceCreate):
             "id": identifier,
             "name": dict(core.list_workspaces(db))[identifier],
         }
+
+
+@router.patch("/workspaces/{workspace_id}")
+def rename_workspace(workspace_id: str, body: WorkspaceRename):
+    with writable_database() as db:
+        return core.rename_workspace(db, workspace_id, body.name, expected_name=body.expected_name)
+
+
+@router.delete("/workspaces/{workspace_id}")
+def delete_workspace(workspace_id: str, body: WorkspaceDelete):
+    with writable_database() as db:
+        core.delete_workspace(db, workspace_id, confirmation=body.confirmation)
+        return {"status": "ok"}
 
 
 @router.post("/workspaces/{workspace_id}/pages", status_code=201)

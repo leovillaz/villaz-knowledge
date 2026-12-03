@@ -100,7 +100,10 @@ def open_domain_database(path):
         def authorizer(action, arg1, arg2, database, trigger):
             if action == sqlite3.SQLITE_PRAGMA:
                 ok = arg2 is None and arg1.lower() in {"foreign_keys", "data_version"}
-                return sqlite3.SQLITE_OK if ok else sqlite3.SQLITE_DENY
+                # O SQLite continua exigindo todas as chaves no commit e reinicia
+                # este pragma ao encerrar a transação. Desativá-lo segue proibido.
+                defer_until_commit = arg1.lower() == "defer_foreign_keys" and arg2 == "ON" and db.in_transaction
+                return sqlite3.SQLITE_OK if ok or defer_until_commit else sqlite3.SQLITE_DENY
             if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
                 if arg1 == 'pages_search' and (trigger in fts_triggers or db._fts_maintenance):
                     db._fts_internal = db._fts_pending = True

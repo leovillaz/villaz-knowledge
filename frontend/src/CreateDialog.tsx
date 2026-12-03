@@ -9,6 +9,7 @@ type Props = {
   workspaceName: string
   parentId: string
   parentTitle: string
+  initialChild?: boolean
   onClose: () => void
   onWorkspace: (workspace: Workspace) => void
   onPage: (page: Page) => Promise<void>
@@ -17,7 +18,7 @@ type Props = {
 export default function CreateDialog(props: Props) {
   const [name, setName] = useState('')
   const [location, setLocation] =
-    useState<'root' | 'child'>('root')
+    useState<'root' | 'child'>(props.initialChild ? 'child' : 'root')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState<Page | null>(null)

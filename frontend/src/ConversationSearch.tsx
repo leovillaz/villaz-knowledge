@@ -9,7 +9,7 @@ export type Conversation = {
   node_id?: string
 }
 
-type Results = { total: number; items: Conversation[] }
+type Results = { total: number; items: Conversation[]; contract?: string }
 type Mode = 'title' | 'content'
 const pageSize = 50
 
@@ -29,6 +29,7 @@ export function useConversationResults({
   if (excludeProject) params.set('exclude_project_id', excludeProject)
   const messageSearch = messages && q && mode === 'content'
   if (messageSearch) params.set('paginated', 'true')
+  else params.set('contract', 'catalog-v1')
   const url = (messageSearch ? '/conversations/search?' : '/conversations?') + params
   const key = JSON.stringify([url, refresh, attempt])
   const [state, setState] = useState<{ key: string; result?: Results; error?: string }>()
@@ -38,6 +39,10 @@ export function useConversationResults({
     const controller = new AbortController()
     request<Results>(url, 'GET', undefined, controller.signal).then(result => {
       if (controller.signal.aborted) return
+      if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total)
+          || (!messageSearch && result.contract !== 'catalog-v1')) {
+        throw new Error('Pesquisa incompatível com a API em execução. Atualize e reinicie a API e o frontend DEV.')
+      }
       if (offset > 0 && offset >= result.total) {
         const lastOffset = Math.max(0, Math.floor((result.total - 1) / pageSize) * pageSize)
         setFilters(current => ({ ...current, offset: lastOffset, attempt: current.attempt + 1 }))
@@ -48,7 +53,7 @@ export function useConversationResults({
       if (!controller.signal.aborted) setState({ key, error: error.message })
     })
     return () => controller.abort()
-  }, [active, key, offset, url])
+  }, [active, key, messageSearch, offset, url])
 
   const current = active && state?.key === key ? state : undefined
   return {

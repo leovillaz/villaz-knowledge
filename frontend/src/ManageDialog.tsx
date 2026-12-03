@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 
 import {
-  request, type Page, type PageNode, type Tag as PageTag,
+  api, request, type Page, type PageNode, type Tag as PageTag,
   type References, type Revision,
 } from './api'
 
@@ -17,10 +17,13 @@ type Management = {
   tags: PageTag[]
 }
 
-type Tab = 'hierarchy' | 'tags' | 'links' | 'history' | 'trash' | 'sources'
+export type Tab = 'move' | 'order' | 'tags' | 'links' | 'history' | 'trash' | 'project' | 'sources' | 'discard'
 
 type Props = {
   active: boolean
+  tab: Tab
+  onPreview: (revision: Revision) => void
+  onTagsChanged: (tags: PageTag[], available: PageTag[]) => void
   workspace: string
   page: Page | null
   tags: PageTag[]
@@ -31,12 +34,12 @@ type Props = {
 }
 
 export default function ManageDialog(props: Props) {
-  const [tab, setTab] = useState<Tab>(
-    props.page ? 'hierarchy' : 'trash'
-  )
+  const tab = props.tab
   const [data, setData] = useState<Management | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [tagFeedback, setTagFeedback] = useState('')
+  const [tagNeedsRefresh, setTagNeedsRefresh] = useState(false)
   const [newTag, setNewTag] = useState('')
   const [tagId, setTagId] = useState('')
   const [targetId, setTargetId] = useState('')
@@ -177,14 +180,39 @@ export default function ManageDialog(props: Props) {
     if (!pending.current) props.onClose()
   }
 
-  const tabs: [Tab, string][] = [
-    ['hierarchy', 'Hierarquia'],
-    ['tags', 'Tags'],
-    ['links', 'Referências'],
-    ['history', 'Revisões'],
-    ['sources', 'Fontes'],
-    ['trash', 'Lixeira'],
-  ]
+  const titles: Record<Tab, string> = {
+    move: 'Mover página', order: 'Ordenar página', tags: 'Gerenciar tags',
+    links: 'Gerenciar referências', history: 'Histórico de revisões', trash: 'Lixeira',
+    project: 'Associar projeto', sources: 'Gerenciar conversas de origem', discard: 'Enviar à lixeira',
+  }
+
+  async function updateTags(operation?: () => Promise<unknown>, message?: string) {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    setTagFeedback('')
+    try {
+      if (operation) {
+        await operation()
+        setNewTag('')
+        setTagId('')
+        setTagNeedsRefresh(true)
+      }
+      const [available, linked] = await Promise.all([
+        api.workspaceTags(props.workspace), api.tags(pageId),
+      ])
+      setData(previous => previous && { ...previous, tags: available })
+      props.onTagsChanged(linked, available)
+      setTagNeedsRefresh(false)
+      setTagFeedback(message || 'Tags atualizadas.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível atualizar as tags.')
+    } finally {
+      setBusy(false)
+      pending.current = false
+    }
+  }
 
   return (
     <dialog
@@ -198,7 +226,7 @@ export default function ManageDialog(props: Props) {
     >
       <header className="panel-heading">
         <Settings2 size={18} />
-        <span id="manage-title">GERENCIAMENTO</span>
+        <span id="manage-title">{titles[tab]}</span>
 
         <button
           className="dialog-close"
@@ -215,22 +243,13 @@ export default function ManageDialog(props: Props) {
           <div className="muted small">{page.title}</div>
         )}
 
-        <div className="editor-controls">
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              className={`hud-button ${tab === id ? 'active' : ''}`}
-              disabled={busy || (id !== 'trash' && !page)}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
         {error && (
           <div className="error-panel" role="alert">
             {error}
+            {tagNeedsRefresh && (
+              <p>Alteração salva. <button className="hud-button" disabled={busy}
+                onClick={() => void updateTags()}>Atualizar tags</button></p>
+            )}
             {completed && (
               <p>
                 A operação foi concluída.
@@ -247,10 +266,10 @@ export default function ManageDialog(props: Props) {
         {data && (
           <fieldset
             className="manage-content"
-            disabled={busy || completed}
+            disabled={busy || completed || tagNeedsRefresh}
           >
 
-            {tab === 'hierarchy' && page && (
+            {tab === 'move' && page && (
               <>
                 <h3>Mover página</h3>
 
@@ -285,9 +304,11 @@ export default function ManageDialog(props: Props) {
                   Mover página
                 </button>
 
-                <div className="hud-divider" />
+              </>
+            )}
 
-                <h3>Ordenação</h3>
+            {tab === 'order' && page && (
+              <>
 
                 <div className="editor-controls">
                   <button
@@ -331,10 +352,10 @@ export default function ManageDialog(props: Props) {
                     <button
                       className="hud-button"
                       aria-label={`Remover tag ${tag.name}`}
-                      onClick={() => void run(() => request(
+                      onClick={() => void updateTags(() => request(
                         `${pagePath}/tags/${encodeURIComponent(tag.id)}`,
                         'DELETE',
-                      ), pageId)}
+                      ), 'Associação removida.')}
                     >
                       <X size={15} />
                     </button>
@@ -370,10 +391,10 @@ export default function ManageDialog(props: Props) {
                 <button
                   className="hud-button"
                   disabled={!tagId}
-                  onClick={() => void run(() => request(
+                  onClick={() => void updateTags(() => request(
                     `${pagePath}/tags/${encodeURIComponent(tagId)}`,
                     'POST',
-                  ), pageId)}
+                  ), 'Tag associada.')}
                 >
                   Associar tag
                 </button>
@@ -392,11 +413,11 @@ export default function ManageDialog(props: Props) {
                 <button
                   className="hud-button primary"
                   disabled={!newTag.trim()}
-                  onClick={() => void run(() => request(
+                  onClick={() => void updateTags(() => request(
                     `${workspacePath}/tags`,
                     'POST',
                     { name: newTag.trim() },
-                  ), pageId)}
+                  ), 'Tag criada.')}
                 >
                   Criar tag
                 </button>
@@ -491,7 +512,10 @@ export default function ManageDialog(props: Props) {
                     key={revision.revision}
                     className="manage-item"
                   >
-                    <span>Revisão {revision.revision}</span>
+                    <button className="text-button" onClick={() => {
+                      props.onPreview(revision)
+                      props.onClose()
+                    }}>Visualizar revisão {revision.revision}</button>
 
                     {revision.revision === page.revision ? (
                       <small className="success">ATUAL</small>
@@ -500,7 +524,7 @@ export default function ManageDialog(props: Props) {
                         className="hud-button"
                         onClick={() => {
                           if (!window.confirm(
-                            `Restaurar revisão ${revision.revision}?`
+                            `Restaurar o conteúdo da revisão ${revision.revision}? Uma nova revisão será criada se houver diferenças.`
                           )) return
 
                           void run(() => request(
@@ -510,7 +534,7 @@ export default function ManageDialog(props: Props) {
                           ), pageId)
                         }}
                       >
-                        Restaurar
+                        Restaurar conteúdo
                       </button>
                     )}
                   </div>
@@ -523,9 +547,10 @@ export default function ManageDialog(props: Props) {
               </>
             )}
 
-            {tab === 'sources' && page && (
+            {(tab === 'sources' || tab === 'project') && page && (
               <PageSources
                 key={pageId}
+                section={tab}
                 page={page}
                 active={props.active}
                 onChanged={async () => {
@@ -580,9 +605,11 @@ export default function ManageDialog(props: Props) {
                   <p className="muted">Lixeira vazia.</p>
                 )}
 
-                {page && (
+              </>
+            )}
+
+            {tab === 'discard' && page && (
                   <>
-                    <div className="hud-divider" />
 
                     <button
                       className="hud-button danger"
@@ -612,8 +639,6 @@ export default function ManageDialog(props: Props) {
                       </p>
                     )}
                   </>
-                )}
-              </>
             )}
 
           </fieldset>
@@ -621,7 +646,7 @@ export default function ManageDialog(props: Props) {
 
         <footer className="editor-actions">
           <span role="status" className="muted small">
-            {busy ? 'Processando...' : 'KNOWLEDGE CORE'}
+            {busy ? 'Processando...' : tagFeedback}
           </span>
 
           <button

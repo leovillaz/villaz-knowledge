@@ -93,6 +93,7 @@ class ApiAuthenticationTests(unittest.TestCase):
             "VILLAZ_AUTH_ALLOW_HTTP": "1",
             "VILLAZ_ENV": "dev",
         }))
+        os.environ.pop("VILLAZ_AUTH_IDLE_SECONDS", None)
         self.enterContext(patch("villaz_knowledge.api.write.DEV_ROOT", self.root))
         self.enterContext(patch.object(auth, "time", SimpleNamespace(time=lambda: self.now)))
 
@@ -148,6 +149,7 @@ class ApiAuthenticationTests(unittest.TestCase):
         cookie, csrf = self.assert_login(response)
         attributes = response.headers["set-cookie"].lower()
         self.assertIn("httponly", attributes)
+        self.assertIn("max-age=2592000", attributes)
         self.assertIn("samesite=strict", attributes)
         self.assertNotIn("secure", attributes)
 
@@ -171,24 +173,34 @@ class ApiAuthenticationTests(unittest.TestCase):
         self.assert_login(self.login())
 
     def test_idle_expiration_and_activity(self):
+        self.enterContext(patch.dict(os.environ, {"VILLAZ_AUTH_IDLE_SECONDS": "1800"}))
         cookie, _ = self.assert_login(self.login())
         headers = {"Cookie": cookie}
-        self.now += auth.IDLE_SECONDS - 1
+        self.now += 1800 - 1
         self.assertEqual(self.request("GET", WORKSPACES, headers=headers).status, 200)
-        self.now += auth.IDLE_SECONDS - 1
+        self.now += 1800 - 1
         self.assertEqual(self.request("GET", SESSION, headers=headers).status, 200)
-        self.now += auth.IDLE_SECONDS
+        self.now += 1800
         self.assertEqual(self.request("GET", SESSION, headers=headers).status, 401)
 
     def test_absolute_expiration_despite_activity(self):
         cookie, _ = self.assert_login(self.login())
         headers = {"Cookie": cookie}
-        remaining = auth.ABSOLUTE_SECONDS
-        while remaining > 1:
-            elapsed = min(auth.IDLE_SECONDS - 1, remaining - 1)
-            self.now += elapsed
-            remaining -= elapsed
-            self.assertEqual(self.request("GET", SESSION, headers=headers).status, 200)
+        self.now += auth.ABSOLUTE_SECONDS - 1
+        self.assertEqual(self.request("GET", SESSION, headers=headers).status, 200)
+        self.now += 1
+        self.assertEqual(self.request("GET", SESSION, headers=headers).status, 401)
+
+    def test_idle_renewal_cannot_extend_absolute_expiration(self):
+        self.enterContext(patch.dict(os.environ, {
+            "VILLAZ_AUTH_IDLE_SECONDS": str(auth.ABSOLUTE_SECONDS - 2),
+        }))
+        cookie, _ = self.assert_login(self.login())
+        headers = {"Cookie": cookie}
+        self.now += auth.ABSOLUTE_SECONDS - 3
+        self.assertEqual(self.request("GET", SESSION, headers=headers).status, 200)
+        self.now += 2
+        self.assertEqual(self.request("GET", SESSION, headers=headers).status, 200)
         self.now += 1
         self.assertEqual(self.request("GET", SESSION, headers=headers).status, 401)
 

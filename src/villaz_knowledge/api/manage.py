@@ -24,6 +24,13 @@ class MoveRequest(BaseModel):
     expected_position: int | None = Field(default=None, ge=0)
 
 
+class TransferRequest(BaseModel):
+    workspace_id: str
+    expected_workspace_id: str
+    expected_parent_id: str | None
+    expected_position: int = Field(ge=0)
+
+
 class TagCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
@@ -81,6 +88,14 @@ def move_page(page_id: str, body: MoveRequest):
             )
         except knowledge.RevisionConflict:
             raise HTTPException(409, "A localização da página mudou. Recarregue a árvore.") from None
+
+
+@router.post("/pages/{page_id}/transfer")
+def transfer_page(page_id: str, body: TransferRequest):
+    with writable_database() as db:
+        return core.transfer_page(db, page_id, body.workspace_id, expected_location=(
+            body.expected_workspace_id, body.expected_parent_id, body.expected_position,
+        ))
 
 
 @router.post("/workspaces/{workspace_id}/tags", status_code=201)

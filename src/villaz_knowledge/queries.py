@@ -1,6 +1,7 @@
 """Consultas locais de leitura para pesquisa e navegação."""
 
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 from villaz_knowledge.database import SCHEMA_VERSION
@@ -62,14 +63,21 @@ def message_match_count(connection, query):
     return _message_matches(connection, "SELECT count(*) " + MESSAGE_MATCHES, (query,)).fetchone()[0]
 
 
+def _title_key(value):
+    if value is None:
+        return ""
+    return "".join(character for character in unicodedata.normalize("NFD", value.casefold())
+                   if unicodedata.category(character) != "Mn")
+
+
 def conversation_catalog(connection, *, query, mode, offset, limit, exclude_page, exclude_project):
     """Retorna uma linha por conversa e aplica exclusões antes da paginação."""
     clauses, parameters = [], []
     execute = connection.execute
     if query and mode == "title":
-        connection.create_function("casefold", 1, str.casefold, deterministic=True)
-        clauses.append("instr(casefold(c.title), ?) > 0")
-        parameters.append(query.casefold())
+        connection.create_function("title_key", 1, _title_key, deterministic=True)
+        clauses.append("instr(title_key(c.title), ?) > 0")
+        parameters.append(_title_key(query))
     elif query:
         clauses.append("c.id IN (SELECT conversation_id FROM message_search WHERE message_search MATCH ?)")
         parameters.append(query)

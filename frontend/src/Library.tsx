@@ -10,7 +10,9 @@ import {
 
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { request } from './api'
+import { request, type Workspace } from './api'
+import ContextMenu from './ContextMenu'
+import ConversationLinkDialog from './ConversationLinkDialog'
 import {
   ConversationPicker, ConversationResultsStatus, ConversationSearch, useConversationResults,
   type Conversation,
@@ -54,6 +56,7 @@ type Props = {
   navigation: ReactNode
   view: 'projects' | 'conversations'
   initialConversation: string
+  workspaces: Workspace[]
   onOpenPage: (workspace: string, id: string) => void
   onOpenConversation: (id: string) => void
 }
@@ -83,6 +86,10 @@ export default function Library(props: Props) {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState('')
   const [project, setProject] = useState<ProjectDetail | null>(null)
+  const [focusAssociations, setFocusAssociations] = useState(false)
+  const associations = useRef<HTMLHeadingElement>(null)
+  const [link, setLink] = useState<{ conversation: Conversation; kind: 'project' | 'page' } | null>(null)
+  const [feedback, setFeedback] = useState('')
 
   const [target, setTarget] = useState<Conversation | null>(
     props.initialConversation ? { id: props.initialConversation, title: null } : null,
@@ -218,10 +225,68 @@ export default function Library(props: Props) {
 
   const shownProject = project?.project.id === projectId ? project : null
   const currentProject = shownProject?.project
+  useEffect(() => {
+    if (!focusAssociations || !shownProject || editing) return
+    associations.current?.focus()
+    setFocusAssociations(false)
+  }, [focusAssociations, shownProject, editing])
+
+  function selectConversation(item: Conversation) {
+    setHighlight(null)
+    setMissingMessage(false)
+    if (conversationError && item.id === conversationId) setConversationRetry(old => old + 1)
+    setConversationError('')
+    setTarget({ ...item })
+  }
+
+  function changeProjectStatus(item: Project) {
+    const active = item.status === 'active'
+    if (!window.confirm(active ? 'Arquivar este projeto?' : 'Reativar este projeto?')) return
+    void run(() => request(`/projects/${enc(item.id)}/status`, 'POST', {
+      status: active ? 'archived' : 'active',
+    }))
+  }
+
+  function projectMenu(item: Project) {
+    return <ContextMenu label={`Ações do projeto ${item.name}`} disabled={!props.active || busy || editing}
+      actions={[
+        { label: 'Editar', run: () => startProject(item) },
+        { label: 'Gerenciar associações', run: () => {
+          setProjectId(item.id)
+          setFocusAssociations(true)
+        } },
+        { label: item.status === 'active' ? 'Arquivar' : 'Reativar', run: () => changeProjectStatus(item) },
+      ]} />
+  }
+
+  function conversationMenu(item: Conversation) {
+    const openLink = (kind: 'project' | 'page') => {
+      setFeedback('')
+      setLink({ conversation: item, kind })
+    }
+    return <ContextMenu label={`Ações da conversa ${item.title || 'Sem título'}`} disabled={!props.active || busy}
+      actions={[
+        { label: 'Visualizar', run: () => selectConversation(item) },
+        { label: 'Associar a projeto', run: () => openLink('project') },
+        ...(props.workspaces.length ? [{ label: 'Vincular a página', run: () => openLink('page') }] : []),
+      ]} />
+  }
+
+  const sortedProjects = [...projects].sort((first, second) =>
+    Number(first.status === 'archived') - Number(second.status === 'archived'))
   const path = conversation?.paths[branch] || []
 
   return (
     <div className="library">
+
+      {link && (
+        <ConversationLinkDialog active={props.active} kind={link.kind} conversation={link.conversation}
+          workspaces={props.workspaces} onClose={() => setLink(null)} onLinked={() => {
+            if (link.conversation.id === conversationId) setConversationRetry(old => old + 1)
+            setFeedback('Conversa vinculada.')
+          }} />
+      )}
+      {feedback && <p role="status" className="success">{feedback}</p>}
 
       <header className="library-heading">
         {props.navigation}
@@ -314,86 +379,38 @@ export default function Library(props: Props) {
             </form>
           ) : (
             <div className="project-grid">
-              {projects.map(p => (
-                <button
-                  className={`hud-panel project-card ${
-                    projectId === p.id ? 'selected' : ''
-                  }`}
-                  key={p.id}
-                  onClick={() => {
+              {sortedProjects.map(p => (
+                <div className={`hud-panel project-entry ${p.status === 'archived' ? 'archived-project' : ''} ${projectId === p.id ? 'selected' : ''}`}
+                  key={p.id}>
+                  <button className="project-card" onClick={() => {
                     setProjectId(p.id)
                     setError('')
-                  }}
-                >
-                  <FolderKanban size={25} />
-
-                  <strong>{p.name}</strong>
-
-                  <span className="muted">
-                    {p.description || 'Sem descrição'}
-                  </span>
-
-                  <small className={
-                    p.status === 'active'
-                      ? 'success'
-                      : 'muted'
-                  }>
-                    {p.status === 'active'
-                      ? 'ATIVO'
-                      : 'ARQUIVADO'}
-                  </small>
-                </button>
+                  }}>
+                    {p.status === 'archived' ? <Archive size={25} /> : <FolderKanban size={25} />}
+                    <strong>{p.name}</strong>
+                    <span className="muted">{p.description || 'Sem descrição'}</span>
+                    <small className={p.status === 'active' ? 'success' : 'archived-label'}>
+                      {p.status === 'active' ? 'ATIVO' : 'ARQUIVADO'}
+                    </small>
+                  </button>
+                  {projectMenu(p)}
+                </div>
               ))}
             </div>
           )}
 
           {!editing && shownProject && currentProject && (
-            <section className="hud-panel library-form">
+            <section className={`hud-panel library-form ${currentProject.status === 'archived' ? 'archived-project' : ''}`}>
               <div className="library-heading">
                 <h2>{currentProject.name}</h2>
-
-                <button
-                  className="hud-button"
-                  disabled={busy}
-                  onClick={() => startProject(currentProject)}
-                >
-                  Editar
-                </button>
-
-                <button
-                  className="hud-button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!window.confirm(
-                      currentProject.status === 'active'
-                        ? 'Arquivar este projeto?'
-                        : 'Reativar este projeto?'
-                    )) return
-
-                    void run(() => request(
-                      `/projects/${enc(currentProject.id)}/status`,
-                      'POST',
-                      {
-                        status:
-                          currentProject.status === 'active'
-                            ? 'archived'
-                            : 'active',
-                      },
-                    ))
-                  }}
-                >
-                  <Archive size={15} />
-                  {currentProject.status === 'active'
-                    ? 'Arquivar'
-                    : 'Reativar'}
-                </button>
+                {currentProject.status === 'archived' && <small className="archived-label"><Archive size={15} /> ARQUIVADO</small>}
               </div>
 
               <p className="muted">
                 {currentProject.description}
               </p>
 
-              <h3>Páginas associadas</h3>
+              <h3 tabIndex={-1} ref={associations}>Páginas associadas</h3>
 
               {shownProject.pages.map(p => (
                 <button
@@ -472,24 +489,15 @@ export default function Library(props: Props) {
 
               <div className="panel-body">
                 {catalog.items.map(c => (
-                  <button
-                    className={`search-result ${
-                      conversationId === c.id && target?.node_id === c.node_id
-                        ? 'active-revision'
-                        : ''
-                    }`}
-                    key={JSON.stringify([c.id, c.node_id])}
-                    onClick={() => {
-                      setHighlight(null)
-                      setMissingMessage(false)
-                      if (conversationError && c.id === conversationId) setConversationRetry(old => old + 1)
-                      setConversationError('')
-                      setTarget({ ...c })
-                    }}
-                  >
-                    <strong>{c.title || 'Sem título'}</strong>
-                    {c.excerpt && <span>{c.excerpt}</span>}
-                  </button>
+                  <div className="context-row conversation-entry" key={JSON.stringify([c.id, c.node_id])}>
+                    <button className={`search-result ${
+                      conversationId === c.id && target?.node_id === c.node_id ? 'active-revision' : ''
+                    }`} onClick={() => selectConversation(c)}>
+                      <strong>{c.title || 'Sem título'}</strong>
+                      {c.excerpt && <span>{c.excerpt}</span>}
+                    </button>
+                    {conversationMenu(c)}
+                  </div>
                 ))}
 
                 <ConversationResultsStatus catalog={catalog} />
@@ -514,7 +522,10 @@ export default function Library(props: Props) {
                     <ArrowLeft size={15} /> Fechar conversa
                   </button>
 
-                  <h2>{conversation.title || 'Sem título'}</h2>
+                  <div className="library-heading">
+                    <h2>{conversation.title || 'Sem título'}</h2>
+                    {conversationMenu(conversation)}
+                  </div>
 
                   {conversation.paths.length > 1 && (
                     <select

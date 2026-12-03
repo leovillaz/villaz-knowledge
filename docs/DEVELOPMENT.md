@@ -20,3 +20,17 @@ O workflow [Testes](../.github/workflows/tests.yml) instala os três locks Pytho
 As dependências de teste e as ferramentas de build são fixadas nos locks. Verifique `npm audit` durante a validação. Os locks Python fixam versões e usam wheels disponíveis para a plataforma, com verificação de compatibilidade via `pip check`.
 
 Defina `VILLAZ_ENV=dev` na execução local e `VILLAZ_ENV=stg` na homologação sob demanda. Nunca acesse o banco PRD no desenvolvimento ou nos testes.
+
+
+## Validação da interface em Chromium
+
+Com a API e o frontend instalados, execute a validação CP-UI-03 usando Playwright em um ambiente separado.
+
+```bash
+python3.12 -m venv /tmp/villaz-browser
+/tmp/villaz-browser/bin/python -m pip install playwright==1.65.3
+/tmp/villaz-browser/bin/python -m playwright install chromium
+/tmp/villaz-browser/bin/python tests/browser_acceptance.py
+```
+
+O roteiro inicia Vite e Uvicorn em portas livres de loopback e cria os SQLite de conhecimento e autenticação em diretórios temporários. Os cenários `baseline` e `guard` usam a API do commit `12d765f`; o primeiro usa também o frontend `b8c1eb0`. O cenário `fixed` usa o checkout atual. Passe o nome do cenário para executá-lo isoladamente. O teste verifica o fluxo HTTP de loopback; a homologação HTTPS permanece uma etapa operacional.

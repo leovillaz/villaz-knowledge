@@ -123,6 +123,7 @@ def conversations(
     limit: int = Query(default=50, ge=1, le=100),
     q: str = Query(default="", max_length=500),
     mode: Literal["title", "content"] = "title",
+    contract: Literal["catalog-v1"] | None = None,
     exclude_page_id: str | None = None,
     exclude_project_id: str | None = None,
 ):
@@ -139,6 +140,7 @@ def conversations(
         except queries.InvalidSearch:
             raise HTTPException(422, "Consulta de pesquisa inválida.") from None
         return {
+            **({"contract": contract} if contract else {}),
             "total": total,
             "items": [
                 {"id": identifier, "title": title, "created_at": created, "updated_at": updated}

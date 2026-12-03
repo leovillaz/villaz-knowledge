@@ -15,6 +15,7 @@ type Conversation = {
 }
 
 type Props = {
+  section: 'project' | 'sources'
   page: Page
   active: boolean
   onChanged: () => Promise<void>
@@ -23,7 +24,7 @@ type Props = {
 const enc = encodeURIComponent
 
 export default function PageSources({
-  page,
+  section, page,
   active,
   onChanged,
 }: Props) {
@@ -41,8 +42,8 @@ export default function PageSources({
     if (!active) return
     const controller = new AbortController()
     Promise.all([
-      request<Project[]>('/projects', 'GET', undefined, controller.signal),
-      request<Conversation[]>(`${path}/conversations`, 'GET', undefined, controller.signal),
+      section === 'project' ? request<Project[]>('/projects', 'GET', undefined, controller.signal) : [],
+      section === 'sources' ? request<Conversation[]>(`${path}/conversations`, 'GET', undefined, controller.signal) : [],
     ]).then(([available, linked]) => {
       if (controller.signal.aborted) return
       setProjects(available)
@@ -51,7 +52,7 @@ export default function PageSources({
       if (!controller.signal.aborted) setError(err.message)
     })
     return () => controller.abort()
-  }, [active, path])
+  }, [active, path, section])
 
   async function run(operation: () => Promise<unknown>) {
     if (pending.current || completed) return
@@ -83,6 +84,7 @@ export default function PageSources({
 
   return (
     <>
+      {section === 'project' && <>
       <h3>Projeto associado</h3>
 
       <select
@@ -121,6 +123,9 @@ export default function PageSources({
         Salvar associação
       </button>
 
+      </>}
+
+      {section === 'sources' && <>
       <h3>Conversas vinculadas</h3>
 
       {linked.map(c => (
@@ -147,6 +152,8 @@ export default function PageSources({
         action="Vincular conversa"
         onSelect={id => void run(() => request(`${path}/conversations/${enc(id)}`, 'POST'))}
       />
+
+      </>}
 
       {error && (
         <div className="error-panel" role="alert">{error}</div>

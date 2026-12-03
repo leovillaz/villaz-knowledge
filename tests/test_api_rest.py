@@ -110,6 +110,109 @@ class ApiRestTests(unittest.TestCase):
         self.assertEqual(winner["name"].casefold(), "café")
         self.assertIn(winner, self.call("GET", "/workspaces"))
 
+    def test_workspace_rename_and_delete_preserve_dependencies(self):
+        target = self.call("POST", "/workspaces", 201, json={"name": "Rascunhos"})
+        path = f"/workspaces/{target['id']}"
+        page = self.page(workspace=target["id"])
+        self.call("POST", f"/pages/{page}/conversations/sample")
+        renamed = self.call("PATCH", path, json={"name": " Cafe\u0301 ", "expected_name": "Rascunhos"})
+        self.assertEqual(renamed, {"id": target["id"], "name": "Café"})
+        self.call("PATCH", path, 409, json={"name": "Principal", "expected_name": "Café"})
+        self.call("PATCH", path, 409, json={"name": "Outro", "expected_name": "Rascunhos"})
+        self.assertEqual(self.call("GET", f"/pages/{page}")["workspace_id"], target["id"])
+        self.assertEqual(self.call("GET", f"/pages/{page}/conversations")[0]["id"], "sample")
+        self.call("DELETE", path, 409, json={"confirmation": "Café"})
+        self.call("POST", f"/pages/{page}/trash", json={"expected_revision": 1})
+        self.call("DELETE", path, 409, json={"confirmation": "Café"})
+        self.call("DELETE", path, 409, json={"confirmation": "Rascunhos"})
+
+        empty = f"/workspaces/{self.workspace}"
+        self.call("POST", empty + "/tags", 201, json={"name": "Preservar"})
+        refused = self.call("DELETE", empty, 409, json={"confirmation": "Principal"})
+        self.assertIn("tags", refused["detail"])
+        self.assertEqual(self.call("GET", empty + "/tags")[0]["name"], "Preservar")
+
+    def test_delete_last_workspace_and_recreate(self):
+        path = f"/workspaces/{self.workspace}"
+        self.call("DELETE", path, 409, json={"confirmation": "principal"})
+        self.call("DELETE", path, json={"confirmation": "Principal"})
+        self.assertEqual(self.call("GET", "/workspaces"), [])
+        self.call("GET", path + "/pages", 404)
+        replacement = self.call("POST", "/workspaces", 201, json={"name": "Principal"})
+        self.page(workspace=replacement["id"])
+
+    def test_delete_workspace_races_with_page_creation(self):
+        path = f"/workspaces/{self.workspace}"
+        delete, create = self.race(
+            ("DELETE", path, {"confirmation": "Principal"}),
+            ("POST", path + "/pages", {"title": "Preservar"}),
+        )
+        self.assertIn((delete.status_code, create.status_code), {(200, 404), (409, 201)})
+
+    def test_transfer_preserves_tree_trash_references_projects_and_fts(self):
+        destination = self.call("POST", "/workspaces", 201, json={"name": "Destino"})["id"]
+        previous = self.page("Já no destino", workspace=destination)
+        parent = self.page("Pai que fica")
+        root = self.page("Subárvore", parent=parent, content="Marcador catavento")
+        sibling = self.page("Irmã que fica", parent=parent)
+        child = self.page("Filha ativa", parent=root)
+        trashed = self.page("Filha na lixeira", parent=root)
+        self.call("POST", f"/pages/{root}/references/{child}")
+        self.call("POST", f"/pages/{root}/conversations/sample")
+        project = self.project()
+        self.call("PATCH", f"/pages/{root}/project", json={"project_id": project, "expected_revision": 1})
+        self.call("POST", f"/pages/{trashed}/trash", json={"expected_revision": 1})
+
+        path = f"/pages/{root}/transfer"
+        command = {"workspace_id": destination, "expected_workspace_id": self.workspace,
+                   "expected_parent_id": parent, "expected_position": 0}
+        self.call("POST", path, 409, json={**command, "expected_position": 1})
+        moved = self.call("POST", path, json=command)
+        self.assertEqual((moved["workspace_id"], moved["parent_id"], moved["project_id"], moved["revision"]),
+                         (destination, None, project, 2))
+        self.call("POST", path, 409, json=command)
+        dst = self.call("GET", f"/workspaces/{destination}/management")["pages"]
+        self.assertEqual({n["id"]: (n["parent_id"], n["position"], n["status"]) for n in dst}, {
+            previous: (None, 0, "active"), root: (None, 1, "active"),
+            child: (root, 0, "active"), trashed: (root, 1, "trashed"),
+        })
+        self.assertEqual(self.call("GET", f"/pages/{sibling}")["position"], 0)
+        self.assertEqual(self.call("GET", f"/pages/{child}/references")["backlinks"][0]["id"], root)
+        self.assertEqual(self.call("GET", f"/pages/{root}/conversations")[0]["id"], "sample")
+        self.assertEqual(self.call("GET", "/search", params={"workspace_id": self.workspace, "q": "catavento"}), [])
+        self.assertEqual(self.call("GET", "/search", params={"workspace_id": destination, "q": "catavento"})[0]["id"], root)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_transfer_linked_leaf_without_references(self):
+        destination = self.call("POST", "/workspaces", 201, json={"name": "Destino"})["id"]
+        self.page("Irmã que fica")
+        moving = self.page("Mover", content="Palavra catavento")
+        self.call("POST", f"/pages/{moving}/conversations/sample")
+        command = {"workspace_id": destination, "expected_workspace_id": self.workspace,
+                   "expected_parent_id": None, "expected_position": 1}
+        moved = self.call("POST", f"/pages/{moving}/transfer", json=command)
+        self.assertEqual((moved["workspace_id"], moved["position"]), (destination, 0))
+        self.assertEqual(self.call("GET", f"/pages/{moving}/conversations")[0]["id"], "sample")
+
+    def test_transfer_blocks_scoped_tags_and_backlinks(self):
+        destination = self.call("POST", "/workspaces", 201, json={"name": "Destino"})["id"]
+        root, external = self.page("Mover"), self.page("Fica")
+        child = self.page("Filha", parent=root)
+        path = f"/pages/{root}/transfer"
+        command = {"workspace_id": destination, "expected_workspace_id": self.workspace,
+                   "expected_parent_id": None, "expected_position": 0}
+        self.call("POST", f"/pages/{external}/references/{child}")
+        refused = self.call("POST", path, 409, json=command)
+        self.assertIn("backlinks", refused["detail"])
+        self.call("DELETE", f"/pages/{external}/references/{child}")
+        tag = self.call("POST", f"/workspaces/{self.workspace}/tags", 201, json={"name": "Mantenha"})
+        self.call("POST", f"/pages/{child}/tags/{tag['id']}")
+        refused = self.call("POST", path, 409, json=command)
+        self.assertIn("tags", refused["detail"])
+        self.assertEqual(self.call("GET", f"/pages/{child}")["workspace_id"], self.workspace)
+        self.assertEqual(self.call("GET", f"/pages/{child}/tags"), [tag])
+
     def test_create_read_edit_search_and_persist_page(self):
         root = self.page(content="Conteúdo original")
         child = self.page("Filha sintética", parent=root)
@@ -349,7 +452,9 @@ class ApiRestTests(unittest.TestCase):
         path = "/conversations"
         page, project = self.page(), self.project()
         self.call("GET", path, 422, params={"q": '"', "mode": "content"})
-        title = self.call("GET", path, params={"q": "SINTÉTICA", "mode": "title"})
+        title = self.call("GET", path, params={"q": " SINTET ", "mode": "title", "contract": "catalog-v1"})
+        self.assertEqual(title["contract"], "catalog-v1")
+        self.assertEqual(self.call("GET", path, params={"q": "   ", "mode": "content"})["total"], 2)
         self.assertEqual([item["id"] for item in title["items"]], ["sample"])
 
         # A mesma consulta encontra duas mensagens da mesma conversa.
@@ -454,11 +559,21 @@ class ApiRestTests(unittest.TestCase):
                 "INSERT INTO pages_search(pages_search) VALUES ('delete-all')",
                 "CREATE TEMP TABLE shadow (id TEXT)",
                 "PRAGMA foreign_keys=OFF",
+                "PRAGMA defer_foreign_keys=ON",
                 "ATTACH ':memory:' AS external",
             ):
                 with self.subTest(statement=statement), self.assertRaises(sqlite3.DatabaseError):
                     db.execute(statement)
             self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("PRAGMA defer_foreign_keys=ON")
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("PRAGMA defer_foreign_keys=OFF")
+            db.execute("INSERT INTO tags VALUES ('tag', 'ausente', 'Nome', 'nome')")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.commit()
+            db.rollback()
+            self.assertEqual(db.execute("SELECT count(*) FROM tags").fetchone()[0], 0)
 
 
 if __name__ == "__main__":

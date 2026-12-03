@@ -113,3 +113,16 @@ Tipografia preliminar: Josefin Sans para títulos; Quicksand para interface e co
 2. Evoluir o domínio existente para páginas, workspace, árvore, tags, referências, vínculos e revisões, com invariantes e concorrência transacionais; integrar FTS e authorizer preservando o acervo.
 3. Adicionar a interface Streamlit mínima, cobrir fluxos e executar a regressão completa. Documentar apenas contratos efetivamente implementados e resultados.
 4. Entregar código e migração para revisão, sem migrar PRD ou implantar automaticamente. A homologação crítica e o procedimento operacional de migração ficam condicionados a plano explícito posterior.
+
+
+## Operações na interface React
+
+O menu de três pontos de cada workspace permite renomear, criar página, receber uma página de outro workspace, abrir a lixeira e excluir o workspace vazio. A renomeação preserva o identificador e os vínculos. Para excluir, digite o nome atual exatamente como exibido. Páginas ativas, itens na lixeira ou tags cadastradas impedem a exclusão. Ao excluir o último workspace, a interface oferece a criação de um novo.
+
+Em workspaces sem páginas ativas, a interface oferece criação de página, acesso à lixeira e transferência quando há outro workspace. A transferência coloca a página na raiz do destino e leva seus descendentes, inclusive os que estão na lixeira. Ela preserva históricos, referências internas e vínculos com projetos e conversas, atualiza a ordenação e a pesquisa e verifica as chaves estrangeiras no commit. Tags associadas à subárvore e referências ou backlinks para páginas que ficariam na origem impedem a operação. A interface informa o impedimento e conserva todos os vínculos.
+
+Os menus de página abrem diretamente a operação escolhida. O gerenciamento de tags continua aberto depois de criar, associar ou remover uma associação e atualiza as tags da página e os filtros. Projetos arquivados aparecem em cinza com o ícone e o rótulo **ARQUIVADO**, após os ativos. Continuam disponíveis para consulta e reativação. Novos vínculos exigem um projeto ativo. Pelo menu de conversa, é possível visualizar a conversa e vinculá-la a projetos ativos ou páginas ativas.
+
+A pesquisa de conversas aceita títulos parciais, ignorando diferenças de maiúsculas e acentos. A pesquisa por conteúdo consulta o FTS5 e conserva o resultado por mensagem na biblioteca. Os seletores mostram conversas únicas e excluem vínculos existentes antes da paginação. Limpar a consulta volta ao catálogo. Sintaxe FTS inválida recebe uma mensagem de erro.
+
+Em **Histórico de revisões**, **Visualizar revisão** abre uma prévia somente para leitura. **Restaurar conteúdo** copia a versão histórica para a página atual e cria uma nova revisão quando há diferença. A edição e a restauração continuam verificando a revisão esperada para proteger alterações concorrentes. A ativação de versões históricas está planejada para a [Fase 3.5](ROADMAP.md#fase-35--user-administration--access-control).
