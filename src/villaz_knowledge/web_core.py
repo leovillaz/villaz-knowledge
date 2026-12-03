@@ -92,7 +92,12 @@ def core_page(db):
         choices = [''] + list(pages)
         destination = st.selectbox('Destino da recuperação', choices, format_func=lambda x: pages.get(x, 'Raiz'))
         if st.button('Recuperar página'):
-            _action(lambda: core.restore_page(db, selected, core.get_page(db, selected)['revision'], parent=destination or None))
+            current = core.get_page(db, selected)
+            _action(lambda: core.restore_page(
+                db, selected, current['revision'],
+                parent=destination or None,
+                expected_generation=current.get('generation')
+            ))
 
 
 def _page_editor(db, workspace, selected, pages):
@@ -100,10 +105,14 @@ def _page_editor(db, workspace, selected, pages):
     if st.session_state.get('kc_edit_id') != selected:
         st.session_state['kc_edit_id'] = selected
         st.session_state['kc_revision'] = page['revision']
+        st.session_state['kc_generation'] = page.get('generation')
         st.session_state['kc_title'] = page['title']
         st.session_state['kc_content'] = page['content']
     st.caption(f"Revisão no editor: {st.session_state['kc_revision']}")
-    if page['revision'] != st.session_state['kc_revision']:
+    if (
+        page['revision'] != st.session_state['kc_revision']
+        or page.get('generation') != st.session_state.get('kc_generation')
+    ):
         st.warning('A página foi alterada. Recarregue antes de salvar; o texto do editor será preservado.')
         if st.button('Recarregar página'):
             st.session_state.pop('kc_edit_id', None)
@@ -116,8 +125,10 @@ def _page_editor(db, workspace, selected, pages):
     project = st.selectbox('Projeto associado', list(projects), index=list(projects).index(page['project_id'] or ''), format_func=projects.get)
     if st.button('Salvar página'):
         def save():
-            result = knowledge.update_document(db, selected, st.session_state['kc_revision'], title=title, content=content, project_id=project or None)
+            result = knowledge.update_document(db, selected, st.session_state['kc_revision'], title=title, content=content, project_id=project or None,
+                expected_generation=st.session_state.get('kc_generation'))
             st.session_state['kc_revision'] = result['revision']
+            st.session_state['kc_generation'] = result.get('generation')
         _action(save)
     candidates = [''] + [identifier for identifier in pages if identifier != selected]
     parent = st.selectbox('Mover para', candidates, format_func=lambda x: pages.get(x, 'Raiz'))
@@ -125,16 +136,29 @@ def _page_editor(db, workspace, selected, pages):
     if st.button('Mover página'):
         _action(lambda: core.move_page(db, selected, parent or None, int(position)))
     if st.button('Enviar página à lixeira'):
-        _action(lambda: knowledge.set_document_status(db, selected, st.session_state['kc_revision'], 'trashed'))
+        _action(lambda: knowledge.set_document_status(db, selected, st.session_state['kc_revision'], 'trashed',
+            expected_generation=st.session_state.get('kc_generation')))
     st.markdown('**Histórico de conteúdo** — posições, tags e vínculos não são restaurados.')
     revisions = knowledge.document_history(db, selected)
     rev = st.selectbox('Revisão', [r['revision'] for r in reversed(revisions)])
     old = next(r for r in revisions if r['revision'] == rev)
     st.markdown(safe_markdown(old['content']))
-    if st.button('Restaurar conteúdo da revisão'):
+    confirmed = st.checkbox(
+        'Confirmar exclusão das revisões posteriores',
+        key=f"kc_restore_{selected}_{rev}_{page.get('generation')}"
+    )
+    if st.button(
+        'Restaurar conteúdo da revisão',
+        disabled=not confirmed or rev >= page['revision']
+    ):
         def restore():
-            result = knowledge.restore_revision(db, selected, st.session_state['kc_revision'], rev)
+            result = knowledge.restore_revision(
+                db, selected, st.session_state['kc_revision'], rev,
+                expected_generation=st.session_state.get('kc_generation'),
+                expected_target_created_at=old['created_at']
+            )
             st.session_state['kc_revision'] = result['revision']
+            st.session_state['kc_generation'] = result.get('generation')
             st.session_state.pop('kc_edit_id', None)
         _action(restore)
     _associations(db, workspace, selected, pages)

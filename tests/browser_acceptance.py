@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import ExitStack
@@ -16,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = ROOT / ".venv/bin/python"
+PYTHON = sys.executable
 PASSWORD = "senha-browser-sintetica"
 SEED = """
 from contextlib import closing
@@ -310,11 +311,126 @@ def fixed_editor_and_tags(page):
 
     page.once("dialog", confirm_restore)
     restore.click()
-    assert "Uma nova revisão será criada se houver diferenças." in confirmations[0]
-    expect(page.get_by_text("KNOWLEDGE NODE // REV 3")).to_be_visible()
-    expect(page.get_by_role("button", name="Revisão 3 ATUAL")).to_be_visible()
+    assert "A revisão 2 será excluída definitivamente." in confirmations[0]
+    expect(page.get_by_text("KNOWLEDGE NODE // REV 1")).to_be_visible()
+    expect(page.get_by_role("button", name="Revisão 1 ATUAL")).to_be_visible()
+    expect(page.get_by_role("button", name="Revisão 2", exact=True)).to_have_count(0)
     expect(bar).to_have_count(0)
     expect(page.locator(".document-panel input[type=checkbox]")).to_have_count(0)
+
+
+    # A restauracao deve persistir apos recarregar.
+    page.reload()
+
+    expect(page.get_by_role(
+        "heading", name="Página sintética"
+    )).to_be_visible()
+
+    expect(page.get_by_text(
+        "KNOWLEDGE NODE // REV 1"
+    )).to_be_visible()
+
+    expect(page.get_by_role(
+        "button", name="Revisão 1 ATUAL"
+    )).to_be_visible()
+
+    expect(page.get_by_role(
+        "button", name="Revisão 2", exact=True
+    )).to_have_count(0)
+
+    # A proxima edicao deve recriar a revisao 2, nao a 3.
+    page.get_by_role(
+        "button", name="Editar página"
+    ).click()
+
+    page.get_by_label("Conteúdo Markdown").fill(
+        "Conteúdo criado após a restauração."
+    )
+
+    page.get_by_role(
+        "button", name="Salvar", exact=True
+    ).click()
+
+    expect(page.get_by_text(
+        "KNOWLEDGE NODE // REV 2"
+    )).to_be_visible()
+
+    expect(page.get_by_role(
+        "button", name="Revisão 2 ATUAL"
+    )).to_be_visible()
+
+    expect(page.get_by_role(
+        "button", name="Revisão 3", exact=True
+    )).to_have_count(0)
+
+
+def fixed_trash(page):
+    modal = page.get_by_role("dialog")
+
+    # Acesso permanente com paginas ativas.
+    page.get_by_role(
+        "button", name="Lixeira", exact=True
+    ).click()
+
+    expect(modal.get_by_text(
+        "Lixeira vazia."
+    )).to_be_visible()
+
+    page.keyboard.press("Escape")
+
+    # Exclusao da pagina atual.
+    menu(
+        page.locator(".page-header"),
+        "Ações da página Página sintética",
+        "Enviar à lixeira",
+    )
+
+    page.once("dialog", lambda confirm: confirm.accept())
+
+    modal.get_by_role(
+        "button", name="Enviar página atual à lixeira"
+    ).click()
+
+    expect(modal).to_have_count(0)
+
+    expect(page.get_by_role(
+        "heading", name="Página móvel"
+    )).to_be_visible()
+
+    # Recuperacao pelo novo acesso permanente.
+    page.get_by_role(
+        "button", name="Lixeira", exact=True
+    ).click()
+
+    expect(modal.get_by_text(
+        "Página sintética", exact=True
+    )).to_be_visible()
+
+    page.once("dialog", lambda confirm: confirm.accept())
+
+    modal.get_by_role(
+        "button", name="Recuperar", exact=True
+    ).click()
+
+    expect(modal).to_have_count(0)
+
+    expect(page.get_by_role(
+        "heading", name="Página sintética"
+    )).to_be_visible()
+
+    expect(page.get_by_text(
+        "Café já vinculado", exact=True
+    )).to_be_visible()
+
+    page.get_by_role(
+        "button", name="Lixeira", exact=True
+    ).click()
+
+    expect(modal.get_by_text(
+        "Lixeira vazia."
+    )).to_be_visible()
+
+    page.keyboard.press("Escape")
 
 
 def fixed_workspaces(page):
@@ -388,6 +504,7 @@ def run(browser, mode):
         if mode == "fixed":
             fixed_search(page)
             fixed_editor_and_tags(page)
+            fixed_trash(page)
             fixed_workspaces(page)
             cookie, = context.cookies(origin)
             assert cookie["httpOnly"] and cookie["sameSite"] == "Strict" and cookie["expires"] > time.time() + 29 * 86400

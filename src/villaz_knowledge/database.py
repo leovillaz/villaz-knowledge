@@ -4,7 +4,11 @@ import sqlite3
 
 from villaz_knowledge.core_schema import create_core_schema, create_default_workspace, migrate_v3_to_v4
 
-SCHEMA_VERSION = 4
+from villaz_knowledge.revision_schema import (
+    install_revision_schema, migrate_v4_to_v5,
+)
+
+SCHEMA_VERSION = 5
 
 DOMAIN_SCHEMA = (
     """CREATE TABLE projects (
@@ -203,6 +207,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             connection.execute(statement)
         create_core_schema(connection)
         create_default_workspace(connection)
+        install_revision_schema(connection)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()
     except Exception:

@@ -83,12 +83,12 @@ class CoreDomainTests(unittest.TestCase):
         parent = core.create_page(self.db, self.workspace, 'Pai')['document_id']
         child = core.create_page(self.db, self.workspace, 'Filho', parent=parent)['document_id']
         with self.assertRaises(ValueError):
-            knowledge.set_document_status(self.db, parent, 1, 'trashed')
-        knowledge.set_document_status(self.db, child, 1, 'trashed')
-        knowledge.set_document_status(self.db, parent, 1, 'trashed')
+            knowledge.set_document_status(self.db, parent, 1, 'trashed', expected_generation=1)
+        knowledge.set_document_status(self.db, child, 1, 'trashed', expected_generation=1)
+        knowledge.set_document_status(self.db, parent, 1, 'trashed', expected_generation=1)
         with self.assertRaises(ValueError):
-            core.restore_page(self.db, child, 2)
-        restored = core.restore_page(self.db, child, 2, parent=None)
+            core.restore_page(self.db, child, 2, expected_generation=2)
+        restored = core.restore_page(self.db, child, 2, parent=None, expected_generation=2)
         self.assertEqual((restored['status'], restored['parent_id'], restored['revision']), ('active', None, 3))
 
     def test_trashed_pages_do_not_accept_new_links_and_backlinks_hide(self):
@@ -98,21 +98,21 @@ class CoreDomainTests(unittest.TestCase):
         self.db.execute("INSERT INTO conversations(id, title) VALUES ('c', 'Sintética')")
         self.db.commit()
         core.link_reference(self.db, first, second)
-        knowledge.set_document_status(self.db, second, 1, 'trashed')
+        knowledge.set_document_status(self.db, second, 1, 'trashed', expected_generation=1)
         self.assertEqual(core.references(self.db, first), [])
         with self.assertRaises(ValueError):
             core.link_tag(self.db, second, tag)
         with self.assertRaises(ValueError):
             core.link_conversation(self.db, second, 'c')
-        core.restore_page(self.db, second, 2)
+        core.restore_page(self.db, second, 2, expected_generation=2)
         self.assertEqual(core.references(self.db, first), [(second, 'Segunda')])
 
     def test_restore_revision_keeps_current_trash_status(self):
         page = core.create_page(self.db, self.workspace, 'Inicial', 'conteúdo')['document_id']
-        knowledge.update_document(self.db, page, 1, title='Outro', content='novo')
-        knowledge.set_document_status(self.db, page, 2, 'trashed')
-        restored = knowledge.restore_revision(self.db, page, 3, 1)
-        self.assertEqual((restored['title'], restored['status'], restored['revision']), ('Inicial', 'trashed', 4))
+        knowledge.update_document(self.db, page, 1, title='Outro', content='novo', expected_generation=1)
+        knowledge.set_document_status(self.db, page, 2, 'trashed', expected_generation=2)
+        restored = knowledge.restore_revision(self.db, page, 3, 1, expected_generation=3)
+        self.assertEqual((restored['title'], restored['status'], restored['revision']), ('Inicial', 'trashed', 1))
 
     def test_tree_write_requires_exclusive_writer_reservation(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -138,12 +138,12 @@ class CoreDomainTests(unittest.TestCase):
         core.unlink_conversation(self.db, page, 'c')
         self.assertEqual(self.db.execute("SELECT raw_json FROM conversations WHERE id='c'").fetchone()[0], '{"original":true}')
         knowledge.set_project_status(self.db, project['id'], 'archived')
-        self.assertEqual(knowledge.update_document(self.db, page, 1, title='Novo', content='')['project_id'], project['id'])
+        self.assertEqual(knowledge.update_document(self.db, page, 1, title='Novo', content='', expected_generation=1)['project_id'], project['id'])
         with self.assertRaises(ValueError):
             core.create_page(self.db, self.workspace, 'Outro', project_id=project['id'])
         other = core.create_page(self.db, self.workspace, 'Sem projeto')['document_id']
         with self.assertRaises(ValueError):
-            knowledge.update_document(self.db, other, 1, title='Sem projeto', content='', project_id=project['id'])
+            knowledge.update_document(self.db, other, 1, title='Sem projeto', content='', project_id=project['id'], expected_generation=1)
 
     def test_page_search_filters_workspace_trash_and_invalid_input(self):
         page = core.create_page(self.db, self.workspace, 'Café', 'palavra de busca')['document_id']
@@ -154,7 +154,7 @@ class CoreDomainTests(unittest.TestCase):
         self.assertEqual(search_pages(self.db, self.workspace, ''), [])
         with self.assertRaises(InvalidSearch):
             search_pages(self.db, self.workspace, '"')
-        knowledge.set_document_status(self.db, page, 1, 'trashed')
+        knowledge.set_document_status(self.db, page, 1, 'trashed', expected_generation=1)
         self.assertEqual(search_pages(self.db, self.workspace, 'palavra'), [])
 
 

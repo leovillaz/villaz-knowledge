@@ -76,7 +76,8 @@ def open_domain_database(path):
     db = sqlite3.connect(target.as_uri() + "?mode=rw", uri=True,
                          factory=_DomainConnection, cached_statements=0)
     try:
-        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
             raise ValueError("Versão incompatível")
         db.execute("PRAGMA foreign_keys=ON")
         allowed = {"projects", "documents", "document_revisions", "conversation_projects", "pages",
@@ -105,6 +106,28 @@ def open_domain_database(path):
                 defer_until_commit = arg1.lower() == "defer_foreign_keys" and arg2 == "ON" and db.in_transaction
                 return sqlite3.SQLITE_OK if ok or defer_until_commit else sqlite3.SQLITE_DENY
             if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
+                if arg1 == "document_generations":
+                    authorized = (
+                        action == sqlite3.SQLITE_INSERT
+                        and trigger == "document_generation_insert"
+                    ) or (
+                        action == sqlite3.SQLITE_UPDATE
+                        and trigger == "document_generation_update"
+                        and arg2 == "generation"
+                    )
+                    return sqlite3.SQLITE_OK if authorized else sqlite3.SQLITE_DENY
+
+                if (
+                    version >= 5
+                    and arg1 == "document_revisions"
+                    and action == sqlite3.SQLITE_DELETE
+                ):
+                    return (
+                        sqlite3.SQLITE_OK
+                        if trigger == "document_revision_truncate"
+                        else sqlite3.SQLITE_DENY
+                    )
+
                 if arg1 == 'pages_search' and (trigger in fts_triggers or db._fts_maintenance):
                     db._fts_internal = db._fts_pending = True
                     return sqlite3.SQLITE_OK

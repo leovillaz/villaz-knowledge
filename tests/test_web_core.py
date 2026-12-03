@@ -65,7 +65,7 @@ class TestCoreUI(unittest.TestCase):
                     next(x for x in app.text_area if x.label == 'Markdown').set_value(value)
                     next(x for x in app.button if x.label == 'Salvar página').click().run()
                 with closing(open_database(path)) as db:
-                    update_document(db, identifier, 3, title='Página', content='edição concorrente')
+                    update_document(db, identifier, 3, title='Página', content='edição concorrente', expected_generation=3)
                 next(x for x in app.text_area if x.label == 'Markdown').set_value('rascunho preservado')
                 next(x for x in app.button if x.label == 'Salvar página').click().run()
                 self.assertEqual(next(x for x in app.text_area if x.label == 'Markdown').value, 'rascunho preservado')
@@ -88,11 +88,12 @@ class TestCoreUI(unittest.TestCase):
                 next(x for x in app.text_area if x.label == 'Markdown').set_value('alterado')
                 next(x for x in app.button if x.label == 'Salvar página').click().run()
                 next(x for x in app.selectbox if x.label == 'Revisão').select(1).run()
+                next(x for x in app.checkbox if x.label == 'Confirmar exclusão das revisões posteriores').check().run()
                 next(x for x in app.button if x.label == 'Restaurar conteúdo da revisão').click().run()
                 self.assertEqual(len(app.exception), 0)
             with closing(open_database(path)) as db:
                 self.assertEqual(db.execute('SELECT parent_id FROM pages WHERE document_id=?', (child,)).fetchone()[0], parent)
-                self.assertEqual(db.execute('SELECT content, revision FROM documents WHERE id=?', (child,)).fetchone(), ('original', 3))
+                self.assertEqual(db.execute('SELECT content, revision FROM documents WHERE id=?', (child,)).fetchone(), ('original', 1))
 
     def test_tags_references_and_sources(self):
         with tempfile.TemporaryDirectory() as folder:

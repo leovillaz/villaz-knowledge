@@ -36,6 +36,9 @@ class ProjectStatus(BaseModel):
 class PageProject(BaseModel):
     project_id: str | None = None
     expected_revision: int = Field(ge=1)
+    expected_generation: int | None = Field(
+        default=None, ge=1, strict=True
+    )
 
 
 @router.get("/projects")
@@ -120,6 +123,7 @@ def page_project(page_id: str, body: PageProject):
             title=page["title"],
             content=page["content"],
             project_id=body.project_id,
+            expected_generation=body.expected_generation,
         )
 
         return core.get_page(db, page_id)

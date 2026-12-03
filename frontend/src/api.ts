@@ -45,6 +45,7 @@ export interface Page {
   content: string
   status: string
   revision: number
+  generation?: number
   project_id: string | null
   updated_at: string
 }

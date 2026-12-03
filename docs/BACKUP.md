@@ -4,7 +4,7 @@ SQLite em WAL exige snapshot consistente: copiar somente o arquivo principal enq
 
 ## Rotina automatizada Linux
 
-A CLI usa a API de backup SQLite, valida integridade e esquema v4, cifra com GPG assimétrico, registra SHA-256 e mantém sete conjuntos válidos. Requer Linux, GnuPG, chave pública validada, espaço e permissões. Origem e destino devem estar sob o mesmo **ponto de montagem real**, informado por `--mount`; a rotina recusa execução se não estiver montado. Usar `/` não verifica a presença de um disco de dados separado.
+A CLI usa a API de backup SQLite, valida integridade e o esquema suportado pela release, cifra com GPG assimétrico, registra SHA-256 e mantém sete conjuntos válidos. Requer Linux, GnuPG, chave pública validada, espaço e permissões. Origem e destino devem estar sob o mesmo **ponto de montagem real**, informado por `--mount`; a rotina recusa execução se não estiver montado. Usar `/` não verifica a presença de um disco de dados separado.
 
 Prepare a chave pública e a identidade em um `GNUPGHOME` privado e crie o diretório de destino protegido antes de executar. Use dados sintéticos para validar primeiro:
 
@@ -35,3 +35,15 @@ gpg --output /caminho/novo-diretorio-privado/restaurado.sqlite3 --decrypt /camin
 Abra a cópia em modo somente leitura e verifique `PRAGMA user_version`, `PRAGMA integrity_check` e `PRAGMA foreign_key_check`; compare também contagens agregadas com os registros esperados. Teste a interface somente em instância isolada apontada para essa cópia. Uma recuperação de produção requer procedimento específico de parada, preservação do estado e tratamento coordenado de WAL/SHM. Não substitua bancos em uso como teste.
 
 A troca de releases coordena o timer e o arquivo `.backup.lock` deste diretório, conforme [Processo de release](RELEASE_PROCESS.md). Não inicie o serviço de backup manualmente durante a janela de troca. O backup interrompido ou com estado de falha exige revisão operacional; a troca não executa nem verifica uma recuperação.
+
+
+## Atualização para schema v5
+
+O backup da aplicação v5 deve utilizar o Python da release
+correta e execução isolada com -I.
+
+A rotina protege o banco de conhecimento. O banco de
+autenticação exige proteção e recuperação próprias.
+
+Preservar os conjuntos v4 durante a transição.
+Validar um novo backup criptografado v5 antes do cutover.

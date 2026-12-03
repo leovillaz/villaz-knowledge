@@ -28,7 +28,7 @@ Uma página **é um documento existente com metadados de organização**. `docum
 4. Criar e remover referências explícitas entre páginas do mesmo workspace por seletor. A seção de referências lista destinos e a de backlinks lista origens; ambas são geradas da mesma relação. Não interpretar automaticamente URLs ou sintaxe Markdown como referências nesta etapa. Não copiar o conteúdo do destino.
 5. Associar e desassociar conversas existentes a páginas, e navegar até a conversa original. Associar página a **zero ou um** projeto pelo `documents.project_id` existente; preservar `conversation_projects` independente. Um documento existente é referenciado pela sua página correspondente, sem segundo vínculo página-documento. Projetos arquivados não aceitam novas associações; vínculos anteriores continuam visíveis e removíveis. A associação não altera conversas, JSON ou nós.
 6. Pesquisar título e Markdown das páginas ativas no workspace selecionado via FTS5. A pesquisa atual de mensagens permanece separada, com acesso pela interface existente. Tratar consulta vazia ou inválida, limitar resultados e não registrar termos nem trechos em logs.
-7. Exibir histórico de conteúdo; restaurar uma revisão usa revisão esperada, cria uma nova revisão quando há mudança e nunca altera a anterior. Retornar conflito sem descartar texto do editor. Enviar página à lixeira e recuperá-la logicamente; preservar conteúdo, referências, tags e histórico.
+7. Exibir histórico de conteúdo; restaurar uma revisão valida revisão e geração esperadas, exclui as posteriores e não cria outra revisão. Retornar conflito sem descartar texto do editor. Enviar página à lixeira e recuperá-la logicamente; preservar conteúdo, referências, tags e histórico.
 
 ## Modelo de dados proposto para v4
 
@@ -51,7 +51,7 @@ Nomes abaixo são propostos. IDs de workspaces e tags seguem UUID textual; os ID
 - As regras de pai, workspace e ciclo são verificadas no serviço dentro da mesma transação de escrita da alteração. Uma consulta recursiva percorre ancestrais a partir do novo pai e rejeita se alcançar a própria página; também rejeita árvore já inválida. Escritores concorrentes devem ser serializados antes da leitura de validação, por exemplo `BEGIN IMMEDIATE` na transação externa; savepoints isolados não substituem essa garantia. Revalidar após conflito, sem gravar parcialmente.
 - Raízes têm `parent_id=NULL`. Ao criar ou mover, atualizar a posição dos irmãos na mesma transação. Empates existentes são resolvidos por ID, sem depender de UNIQUE com `NULL` no SQLite. Testar reordenação, inclusive raízes e posições iguais.
 - Para evitar restaurações implícitas de subárvores, só é permitido enviar à lixeira uma página sem filhos **ativos**; filhos já na lixeira permanecem vinculados. A página na lixeira não aparece na árvore nem nos resultados normais, mas fica visível na lixeira. Para recuperar, o pai deve estar ativo; caso contrário, escolher explicitamente a raiz ou outro pai ativo do mesmo workspace na mesma transação, com validação de ciclo. Excluir permanentemente está fora do escopo.
-- Uma revisão captura os campos já existentes em `document_revisions`: título, conteúdo, projeto e estado. Mudanças de hierarquia, ordem, tags, referências e vínculos são metadados atuais, não snapshots versionados nesta fase. Restaurar uma revisão de conteúdo aplica título, conteúdo e projeto histórico, preservando o estado atual e os metadados atuais; rejeitar projeto histórico inexistente e não criar associação nova com projeto arquivado. Uma associação arquivada já existente pode ser preservada. Ela usa revisão esperada e a mesma gravação transacional de `update_document`. Se os valores forem idênticos, não cria revisão, conforme o contrato atual. Recuperar da lixeira é uma operação explícita de estado e cria revisão quando há alteração.
+- Uma revisão captura os campos já existentes em `document_revisions`: título, conteúdo, projeto e estado. Mudanças de hierarquia, ordem, tags, referências e vínculos são metadados atuais, não snapshots versionados nesta fase. Restaurar uma revisão de conteúdo aplica título, conteúdo e projeto histórico, preservando o estado atual e os metadados atuais; rejeitar projeto histórico inexistente e não criar associação nova com projeto arquivado. Uma associação arquivada já existente pode ser preservada. A restauração valida revisão e geração esperadas e exclui as revisões posteriores na mesma transação, mesmo quando o conteúdo é idêntico. Restaurar a revisão atual não grava. Recuperar da lixeira é uma operação explícita de estado e cria revisão quando há alteração.
 - Referências e vínculos de páginas na lixeira são preservados. Na navegação normal, ocultar destinos e origens na lixeira e sinalizar vínculos indisponíveis na visualização da lixeira; recuperar faz backlinks reaparecerem. Remoção de tag ou vínculo não apaga páginas ou fontes. Nomes e conteúdo de itens ocultos não devem aparecer indevidamente em resultados normais.
 
 ## Pesquisa e consistência
@@ -125,4 +125,24 @@ Os menus de página abrem diretamente a operação escolhida. O gerenciamento de
 
 A pesquisa de conversas aceita títulos parciais, ignorando diferenças de maiúsculas e acentos. A pesquisa por conteúdo consulta o FTS5 e conserva o resultado por mensagem na biblioteca. Os seletores mostram conversas únicas e excluem vínculos existentes antes da paginação. Limpar a consulta volta ao catálogo. Sintaxe FTS inválida recebe uma mensagem de erro.
 
-Em **Histórico de revisões**, **Visualizar revisão** abre a prévia histórica. Na barra da prévia, **Cancelar** retorna à página atual sem gravar e **Restaurar revisão** pede confirmação antes de copiar a versão histórica para a página atual. **Restaurar conteúdo**, no histórico, executa a mesma operação. A restauração cria uma nova revisão quando há diferença e verifica a revisão esperada para proteger alterações concorrentes. A ativação de versões históricas está planejada para a [Fase 3.5](ROADMAP.md#fase-35--user-administration--access-control).
+Em **Histórico de revisões**, **Visualizar revisão** abre a prévia histórica. Na barra da prévia, **Cancelar** retorna à página atual sem gravar e **Restaurar revisão** pede confirmação antes de copiar a versão histórica para a página atual. **Restaurar conteúdo**, no histórico, executa a mesma operação. No schema v5, a restauração exclui as revisões posteriores sem criar outra. A geração interna protege contra conflitos de concorrência ABA.
+
+
+## Fase 3.5 - Versionamento linear destrutivo
+
+Requisito aprovado em 03/12/2026.
+
+- Visualizar ou cancelar não grava dados.
+- Restaurar a revisão 3 de um histórico 1-5 exclui 4 e 5.
+- A próxima edição com alteração gera a revisão 4.
+- Restaurar a revisão atual não grava.
+- A restauração exige confirmação na interface.
+- A geração interna cresce independentemente da revisão.
+- Conflitos retornam HTTP 409 e preservam o rascunho.
+- A operação é transacional e atualiza o FTS5.
+- Hierarquia, tags, referências e conversas são preservadas.
+- A lixeira possui acesso permanente na navegação.
+- Backups anteriores seguem a política de retenção.
+
+Homologação DEV: 174 testes Python, 24 testes frontend,
+build TypeScript/Vite e aceite Chromium aprovados.

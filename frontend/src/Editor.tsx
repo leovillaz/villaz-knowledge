@@ -112,6 +112,7 @@ export default function Editor({
         title,
         content,
         baseline.revision,
+        baseline.generation,
       )
 
       setBaseline(saved)

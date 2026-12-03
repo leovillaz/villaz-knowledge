@@ -119,6 +119,7 @@ def conversation_projects_panel(database, conversation_id):
 def _load_editor(doc):
     st.session_state["editing_document"] = doc["id"]
     st.session_state["editing_revision"] = doc["revision"]
+    st.session_state["editing_generation"] = doc.get("generation")
     st.session_state["document_title"] = doc["title"]
     st.session_state["document_content"] = doc["content"]
     st.session_state["document_project"] = doc["project_id"] or ""
@@ -150,8 +151,9 @@ def documents_page(db):
     if st.session_state.get("editing_document") != selected:
         _load_editor(doc)
     expected = st.session_state["editing_revision"]
+    generation = st.session_state.get("editing_generation")
     st.caption(f"Revisão no editor: {expected} · Estado: {'Lixeira' if doc['status'] == 'trashed' else 'Ativo'}")
-    if doc["revision"] != expected:
+    if doc["revision"] != expected or doc.get("generation") != generation:
         st.warning("Existe uma revisão mais recente. Recarregue antes de salvar; copie seu texto se desejar preservá-lo.")
     if st.button("Recarregar documento"):
         _load_editor(doc)
@@ -163,18 +165,20 @@ def documents_page(db):
     st.markdown(safe_markdown(content), unsafe_allow_html=False)
     if st.button("Salvar documento", type="primary"):
         saved = _run(lambda: service.update_document(db, selected, expected, title=title, content=content,
-                                                     project_id=project or None), "Documento salvo.")
+                                                     project_id=project or None,
+                                                     expected_generation=generation), "Documento salvo.")
         if saved:
             st.session_state["editing_revision"] = saved["revision"]
+            st.session_state["editing_generation"] = saved.get("generation")
     if doc["status"] == "active":
         confirm = st.checkbox("Confirmar envio à lixeira", key="trash_confirm_" + selected)
         if st.button("Enviar à lixeira", disabled=not confirm):
-            changed = _run(lambda: service.set_document_status(db, selected, expected, "trashed"), "Documento enviado à lixeira.")
+            changed = _run(lambda: service.set_document_status(db, selected, expected, "trashed", expected_generation=generation), "Documento enviado à lixeira.")
             if changed:
                 st.session_state.pop("editing_document", None)
                 st.rerun()
     elif st.button("Restaurar da lixeira"):
-        changed = _run(lambda: service.set_document_status(db, selected, expected, "active"), "Documento restaurado.")
+        changed = _run(lambda: service.set_document_status(db, selected, expected, "active", expected_generation=generation), "Documento restaurado.")
         if changed:
             st.session_state.pop("editing_document", None)
             st.rerun()
@@ -187,9 +191,14 @@ def documents_page(db):
     old = next(r for r in history if r["revision"] == revision)
     st.text(old["title"])
     st.markdown(safe_markdown(old["content"]), unsafe_allow_html=False)
+    st.caption("Restaurar exclui as revisões posteriores.")
     confirm = st.checkbox("Confirmar recuperação da revisão", key="restore_confirm_" + selected)
     if st.button("Recuperar revisão", disabled=not confirm):
-        restored = _run(lambda: service.restore_revision(db, selected, expected, revision), "Revisão recuperada.")
+        restored = _run(lambda: service.restore_revision(
+            db, selected, expected, revision,
+            expected_generation=generation,
+            expected_target_created_at=old["created_at"]
+        ), "Revisão recuperada.")
         if restored:
             st.session_state.pop("editing_document", None)
             st.session_state.pop("restore_confirm_" + selected, None)

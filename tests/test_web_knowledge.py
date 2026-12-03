@@ -159,7 +159,7 @@ class TestWebKnowledge(unittest.TestCase):
                 self.assertEqual(app.text_input[0].label, "Pesquisar mensagens")
             with closing(open_database(path)) as db:
                 doc = db.execute("SELECT title, content, project_id, status, revision FROM documents").fetchone()
-                self.assertEqual((doc[0], doc[1], doc[3], doc[4]), ("Documento sintético", "# Início", "active", 5))
+                self.assertEqual((doc[0], doc[1], doc[3], doc[4]), ("Documento sintético", "# Início", "active", 3))
                 self.assertIsNotNone(doc[2])
 
     def test_edit_conflict_does_not_lose_draft(self):
@@ -172,7 +172,7 @@ class TestWebKnowledge(unittest.TestCase):
                 app.sidebar.radio[0].set_value("Documentos").run()
                 app.text_area[1].set_value("Rascunho local").run()
                 with closing(open_database(path)) as db:
-                    update_document(db, doc["id"], 1, title="Teste", content="Outra edição")
+                    update_document(db, doc["id"], 1, title="Teste", content="Outra edição", expected_generation=1)
                 next(b for b in app.button if b.label == "Salvar documento").click().run()
                 self.assertTrue(any("Conflito" in x.value for x in app.error))
                 self.assertEqual(app.text_area[1].value, "Rascunho local")
