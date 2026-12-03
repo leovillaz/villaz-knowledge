@@ -584,6 +584,39 @@ class ApiRestTests(unittest.TestCase):
                     })
                     self.assertEqual(response.status_code, expected)
 
+    def test_production_library_and_writes_require_session_csrf_and_authorized_database(self):
+        origin = "https://knowledge.example.test"
+        env = {
+            "VILLAZ_ENV": "prd", "VILLAZ_AUTH_ORIGIN": origin,
+            "VILLAZ_AUTH_ALLOW_HTTP": "0", "VILLAZ_PRD_DATABASE": str(self.path),
+        }
+        with patch.dict(os.environ, env), patch.object(write, "DEV_ROOT", self.path.parent / "dev"):
+            with TestClient(app, base_url=origin, headers={"Origin": origin}) as client:
+                self.assertEqual(client.get("/api/v1/conversations").status_code, 401)
+                login = client.post("/api/v1/auth/login", json={"password": PASSWORD})
+                self.assertEqual(login.status_code, 200, login.text)
+                self.assertIn("__Host-villaz_session=", login.headers["set-cookie"])
+                self.assertEqual(client.get("/api/v1/conversations/sample").status_code, 200)
+                self.assertEqual(client.get("/api/v1/projects").status_code, 200)
+                self.assertEqual(client.post("/api/v1/workspaces", json={"name": "Sintético"}).status_code, 403)
+                client.headers["X-VillaZ-CSRF"] = login.json()["csrf_token"]
+
+                for wrong in ("", str(self.path.with_name("auth.sqlite3"))):
+                    with self.subTest(authorized=wrong), patch.dict(os.environ, {"VILLAZ_PRD_DATABASE": wrong}):
+                        self.assertEqual(client.get("/api/v1/projects").status_code, 403)
+                        self.assertEqual(client.post("/api/v1/workspaces", json={"name": "Bloqueado"}).status_code, 403)
+
+                with patch.object(write, "DEV_ROOT", self.path.parent):
+                    self.assertEqual(client.post("/api/v1/workspaces", json={"name": "Bloqueado"}).status_code, 403)
+
+                response = client.post("/api/v1/workspaces", json={"name": "Sintético PRD"})
+                self.assertEqual(response.status_code, 201, response.text)
+                self.assertIn(response.json(), client.get("/api/v1/workspaces").json())
+
+                with patch.dict(os.environ, {"VILLAZ_ENV": "stg"}):
+                    self.assertEqual(client.get("/api/v1/conversations").status_code, 403)
+                    self.assertEqual(client.post("/api/v1/workspaces", json={"name": "Bloqueado"}).status_code, 403)
+
     def test_incompatible_or_missing_core_is_never_created_or_migrated(self):
         missing = self.path.with_name("missing.sqlite3")
         with patch.dict(os.environ, {"VILLAZ_DATABASE": str(missing)}):

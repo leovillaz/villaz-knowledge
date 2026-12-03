@@ -7,14 +7,14 @@ from typing import Literal
 from villaz_knowledge import core, knowledge, queries
 from villaz_knowledge.api.write import (
     writable_database,
-    require_dev_write,
+    require_management_environment,
     active_page,
 )
 
 router = APIRouter(
     prefix="/api/v1",
     tags=["Projetos e Conversas"],
-    dependencies=[Depends(require_dev_write)],
+    dependencies=[Depends(require_management_environment)],
 )
 
 

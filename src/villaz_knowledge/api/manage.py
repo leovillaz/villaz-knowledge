@@ -1,4 +1,4 @@
-"""Gerenciamento de páginas do Knowledge Core em DEV."""
+"""Gerenciamento de páginas do Knowledge Core."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -6,14 +6,14 @@ from pydantic import BaseModel, Field
 from villaz_knowledge import core, knowledge
 from villaz_knowledge.api.write import (
     writable_database,
-    require_dev_write,
+    require_management_environment,
     active_page,
 )
 
 router = APIRouter(
     prefix="/api/v1",
     tags=["Knowledge Core — Gerenciamento"],
-    dependencies=[Depends(require_dev_write)],
+    dependencies=[Depends(require_management_environment)],
 )
 
 
