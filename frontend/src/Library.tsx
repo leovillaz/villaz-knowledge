@@ -10,7 +10,7 @@ import {
 
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { request, type Workspace } from './api'
+import { ApiError, request, type Workspace } from './api'
 import ContextMenu from './ContextMenu'
 import ConversationLinkDialog from './ConversationLinkDialog'
 import {
@@ -22,6 +22,7 @@ type Project = {
   id: string
   name: string
   description: string | null
+  updated_at: string
   status: 'active' | 'archived'
 }
 
@@ -106,6 +107,7 @@ export default function Library(props: Props) {
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState('')
   const [editing, setEditing] = useState(false)
 
   const [error, setError] = useState('')
@@ -198,6 +200,7 @@ export default function Library(props: Props) {
   function startProject(value?: Project) {
     setName(value?.name || '')
     setDescription(value?.description || '')
+    setExpectedUpdatedAt(value?.updated_at ?? '')
     setProjectId(value?.id || '')
     setEditing(true)
     setError('')
@@ -207,19 +210,19 @@ export default function Library(props: Props) {
     event.preventDefault()
 
     void run(async () => {
-      const result = await request<Project>(
-        projectId
-          ? `/projects/${enc(projectId)}`
-          : '/projects',
-        projectId ? 'PATCH' : 'POST',
-        {
-          name: name.trim(),
-          description,
-        },
-      )
-
-      setProjectId(result.id)
-      setEditing(false)
+      const fields = { name: name.trim(), description }
+      try {
+        const result = projectId
+          ? await request<Project>(`/projects/${enc(projectId)}`, 'PATCH', {
+              ...fields, expected_updated_at: expectedUpdatedAt,
+            })
+          : await request<Project>('/projects', 'POST', fields)
+        setProjectId(result.id)
+        setEditing(false)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) setRefresh(old => old + 1)
+        throw err
+      }
     })
   }
 

@@ -76,6 +76,15 @@ class ApiRestTests(unittest.TestCase):
         return self.call("POST", f"/workspaces/{workspace or self.workspace}/pages", 201,
                          json={"title": title, "parent_id": parent, "content": content})["document_id"]
 
+    def move_request(self, *, parent=None, position=0, expected_position, expected_parent=None, workspace=None):
+        return {
+            "parent_id": parent,
+            "position": position,
+            "expected_workspace_id": workspace or self.workspace,
+            "expected_parent_id": expected_parent,
+            "expected_position": expected_position,
+        }
+
     def project(self):
         return self.call("POST", "/projects", 201, json={"name": "Projeto sintético"})["id"]
 
@@ -252,30 +261,55 @@ class ApiRestTests(unittest.TestCase):
         other = self.call("POST", "/workspaces", 201, json={"name": "Outro"})["id"]
         foreign = self.page(workspace=other)
 
-        self.call("POST", f"/pages/{c}/move", json={
-            "parent_id": None, "position": 0, "expected_parent_id": None, "expected_position": 2,
-        })
+        self.call("POST", f"/pages/{c}/move", json=self.move_request(expected_position=2))
         nodes = self.call("GET", f"/workspaces/{self.workspace}/pages")
         self.assertEqual([(node["id"], node["position"]) for node in nodes if node["parent_id"] is None],
                          [(c, 0), (a, 1), (b, 2)])
-        self.call("POST", f"/pages/{a}/move", 422, json={"parent_id": child, "position": 0})
-        self.call("POST", f"/pages/{a}/move", 422, json={"parent_id": foreign, "position": 0})
-        self.call("POST", f"/pages/{a}/move", 404, json={"parent_id": "ausente", "position": 0})
-        self.call("POST", f"/pages/{a}/move", 422, json={"position": 99})
+        move_a = f"/pages/{a}/move"
+        self.call("POST", move_a, 422, json=self.move_request(parent=child, expected_position=1))
+        self.call("POST", move_a, 422, json=self.move_request(parent=foreign, expected_position=1))
+        self.call("POST", move_a, 404, json=self.move_request(parent="ausente", expected_position=1))
+        self.call("POST", move_a, 422, json=self.move_request(position=99, expected_position=1))
         self.call("POST", f"/workspaces/{self.workspace}/pages", 422, json={"title": "Inválida", "parent_id": foreign})
 
     def test_concurrent_moves_validate_location_and_cycle_inside_transaction(self):
         a, b, c = (self.page(title) for title in ("A", "B", "C"))
         move_a = f"/pages/{a}/move"
         self.assert_statuses(self.race(
-            ("POST", move_a, {"parent_id": b, "position": 0, "expected_position": 0}),
-            ("POST", move_a, {"parent_id": c, "position": 0, "expected_position": 0}),
+            ("POST", move_a, self.move_request(parent=b, expected_position=0)),
+            ("POST", move_a, self.move_request(parent=c, expected_position=0)),
         ), 200, 409)
-        self.call("POST", move_a, json={"parent_id": None, "position": 0})
+        left, right = self.page("Grupo A"), self.page("Grupo B")
+        x, y = self.page("X", parent=left), self.page("Y", parent=right)
         self.assert_statuses(self.race(
-            ("POST", move_a, {"parent_id": b, "position": 0}),
-            ("POST", f"/pages/{b}/move", {"parent_id": a, "position": 0}),
+            ("POST", f"/pages/{x}/move", self.move_request(parent=y, expected_position=0, expected_parent=left)),
+            ("POST", f"/pages/{y}/move", self.move_request(parent=x, expected_position=0, expected_parent=right)),
         ), 200, 422)
+
+    def test_stale_move_does_not_reorder_transferred_page_in_destination(self):
+        destination = self.call("POST", "/workspaces", 201, json={"name": "Destino"})["id"]
+        self.page("Raiz da origem")
+        moving = self.page("Mover")
+        sibling = self.page("Raiz do destino", workspace=destination)
+        move_path = f"/pages/{moving}/move"
+        stale = self.move_request(expected_position=1)
+        self.call("POST", f"/pages/{moving}/transfer", json={
+            "workspace_id": destination,
+            "expected_workspace_id": self.workspace,
+            "expected_parent_id": None,
+            "expected_position": 1,
+        })
+
+        self.call("POST", move_path, 422, json={
+            "parent_id": None, "position": 0, "expected_parent_id": None, "expected_position": 1,
+        })
+        self.call("POST", move_path, 409, json=stale)
+        listing = f"/workspaces/{destination}/pages"
+        self.assertEqual([(node["id"], node["position"]) for node in self.call("GET", listing)],
+                         [(sibling, 0), (moving, 1)])
+        self.call("POST", move_path, json=self.move_request(expected_position=1, workspace=destination))
+        self.assertEqual([(node["id"], node["position"]) for node in self.call("GET", listing)],
+                         [(moving, 0), (sibling, 1)])
 
     def test_tags_references_backlinks_and_isolation(self):
         a, b = self.page("Origem"), self.page("Destino")
@@ -336,7 +370,7 @@ class ApiRestTests(unittest.TestCase):
         child = self.page("Candidata")
         responses = self.race(
             ("POST", path + "/trash", {"expected_revision": revision}),
-            ("POST", f"/pages/{child}/move", {"parent_id": parent, "position": 0}),
+            ("POST", f"/pages/{child}/move", self.move_request(parent=parent, expected_position=1)),
         )
         self.assert_statuses(responses, 200, 422)
         self.assertEqual(self.call("GET", f"/pages/{child}")["parent_id"],
@@ -360,8 +394,11 @@ class ApiRestTests(unittest.TestCase):
     def test_project_lifecycle_and_page_associations(self):
         project, page = self.project(), self.page()
         project_path, link_path = f"/projects/{project}", f"/pages/{page}/project"
-        self.assertEqual(self.call("GET", "/projects")[0]["id"], project)
-        self.call("PATCH", project_path, json={"name": "Renomeado", "description": "Descrição"})
+        original = self.call("GET", "/projects")[0]
+        self.assertEqual(original["id"], project)
+        self.call("PATCH", project_path, json={
+            "name": "Renomeado", "description": "Descrição", "expected_updated_at": original["updated_at"],
+        })
         self.call("PATCH", link_path, 404, json={"project_id": "ausente", "expected_revision": 1})
         linked = self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 1})
         self.assertEqual((linked["project_id"], linked["revision"]), (project, 2))
@@ -376,6 +413,25 @@ class ApiRestTests(unittest.TestCase):
         self.call("POST", project_path + "/conversations/sample", 422)
         self.call("POST", project_path + "/status", json={"status": "active"})
         self.call("PATCH", link_path, json={"project_id": project, "expected_revision": 3})
+
+    def test_concurrent_project_edits_reject_stale_form_and_preserve_winner(self):
+        original = self.call("POST", "/projects", 201, json={"name": "Original", "description": "Descrição inicial"})
+        path = f"/projects/{original['id']}"
+        self.call("PATCH", path, 422, json={"name": "Sem versão"})
+        changes = [("Nome alterado", original["description"]), (original["name"], "Descrição alterada")]
+        responses = self.race(*[
+            ("PATCH", path, {
+                "name": name, "description": description, "expected_updated_at": original["updated_at"],
+            })
+            for name, description in changes
+        ])
+        self.assert_statuses(responses, 200, 409)
+        winner = next(response.json() for response in responses if response.status_code == 200)
+        self.assertEqual(self.call("GET", path)["project"], winner)
+        updated = self.call("PATCH", path, json={
+            "name": "Nome alterado", "description": "Descrição alterada", "expected_updated_at": winner["updated_at"],
+        })
+        self.assertEqual((updated["name"], updated["description"]), ("Nome alterado", "Descrição alterada"))
 
     def test_archive_races_with_page_and_conversation_associations(self):
         for association in ("page", "conversation"):

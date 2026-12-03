@@ -385,6 +385,43 @@ describe('Sessão e editor', () => {
     expect(mutations(fetchMock, 'GET', '/workspaces/workspace/pages?tag_id=a&tag_id=b')).toHaveLength(1)
   })
 
+  it('mantém o texto de um projeto em conflito e reabre a edição com a versão atual', async () => {
+    const original = {
+      id: 'p', name: 'Projeto sintético', status: 'active',
+      description: 'Descrição antiga', updated_at: '2026-12-01T00:00:00+00:00',
+    }
+    const updated = { ...original, description: 'Descrição de outra aba', updated_at: '2026-12-02T00:00:00+00:00' }
+    let latest = original
+    const fetchMock = mockApi((path, options) => {
+      if (path === '/projects') return json([latest])
+      if (path !== '/projects/p') return
+      if (options.method === 'PATCH') {
+        latest = updated
+        return json({ detail: 'O projeto foi alterado.' }, 409)
+      }
+      return json({ project: latest, pages: [], conversations: [] })
+    })
+    render(<Authentication />)
+    await signIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Projetos' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações do projeto Projeto sintético' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Editar' }))
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Meu rascunho' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar projeto' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('O projeto foi alterado.')
+    expect(JSON.parse(String(mutations(fetchMock, 'PATCH', '/projects/p')[0][1]?.body))).toEqual({
+      name: 'Meu rascunho', description: original.description, expected_updated_at: original.updated_at,
+    })
+    expect(screen.getByDisplayValue('Meu rascunho')).toBeTruthy()
+    expect(screen.getByDisplayValue(original.description)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await screen.findByRole('button', { name: /Descrição de outra aba/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Ações do projeto Projeto sintético' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Editar' }))
+    expect(screen.getByDisplayValue(updated.description)).toBeTruthy()
+  })
+
   it('pagina o seletor de projeto, exclui vínculos e ignora uma pesquisa atrasada', async () => {
     const project = { id: 'p', name: 'Projeto sintético', status: 'active' }
     const oldSearch = deferred<Response>()

@@ -12,6 +12,10 @@ class RevisionConflict(ValueError):
     """A revisão esperada já não é a revisão atual."""
 
 
+class ProjectConflict(ValueError):
+    """O projeto foi alterado desde que o formulário foi aberto."""
+
+
 class DuplicateAssociation(ValueError):
     """O vínculo solicitado já existe."""
 
@@ -175,13 +179,15 @@ def conversation_project_count(connection, project_id):
     ).fetchone()[0]
 
 
-def update_project(connection, identifier, *, name, description=None, status=None):
+def update_project(connection, identifier, *, name, description=None, status=None, expected_updated_at=None):
     _required(name, "Nome")
     if status not in (None, "active", "archived") or (description is not None and not isinstance(description, str)):
         raise ValueError("Projeto inválido.")
     with _atomic(connection):
         _reserve_write(connection)
         current = get_project(connection, identifier)
+        if expected_updated_at is not None and current["updated_at"] != expected_updated_at:
+            raise ProjectConflict("O projeto foi alterado. Preserve seu texto e abra a edição novamente.")
         status = current["status"] if status is None else status
         if (name, description, status) != (current["name"], current["description"], current["status"]):
             connection.execute("UPDATE projects SET name=?, description=?, status=?, updated_at=? WHERE id=?",

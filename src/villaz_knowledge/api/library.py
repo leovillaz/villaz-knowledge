@@ -25,6 +25,10 @@ class ProjectRequest(BaseModel):
     )
 
 
+class ProjectUpdate(ProjectRequest):
+    expected_updated_at: str
+
+
 class ProjectStatus(BaseModel):
     status: Literal["active", "archived"]
 
@@ -49,14 +53,18 @@ def create_project(body: ProjectRequest):
 
 
 @router.patch("/projects/{project_id}")
-def update_project(project_id: str, body: ProjectRequest):
+def update_project(project_id: str, body: ProjectUpdate):
     with writable_database() as db:
-        return knowledge.update_project(
-            db,
-            project_id,
-            name=body.name.strip(),
-            description=body.description,
-        )
+        try:
+            return knowledge.update_project(
+                db,
+                project_id,
+                name=body.name.strip(),
+                description=body.description,
+                expected_updated_at=body.expected_updated_at,
+            )
+        except knowledge.ProjectConflict as exc:
+            raise HTTPException(409, str(exc)) from None
 
 
 @router.post("/projects/{project_id}/status")

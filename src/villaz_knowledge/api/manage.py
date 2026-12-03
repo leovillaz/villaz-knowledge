@@ -20,8 +20,9 @@ router = APIRouter(
 class MoveRequest(BaseModel):
     parent_id: str | None = None
     position: int = Field(ge=0)
-    expected_parent_id: str | None = None
-    expected_position: int | None = Field(default=None, ge=0)
+    expected_workspace_id: str
+    expected_parent_id: str | None
+    expected_position: int = Field(ge=0)
 
 
 class TransferRequest(BaseModel):
@@ -76,15 +77,11 @@ def workspace_management(workspace_id: str):
 
 @router.post("/pages/{page_id}/move")
 def move_page(page_id: str, body: MoveRequest):
-    expected = None
-    if body.expected_position is not None:
-        expected = (body.expected_parent_id, body.expected_position)
-    elif "expected_parent_id" in body.model_fields_set:
-        raise HTTPException(422, "Informe a posição esperada para validar a movimentação.")
     with writable_database() as db:
         try:
             return core.move_page(
-                db, page_id, body.parent_id, body.position, expected_location=expected,
+                db, page_id, body.parent_id, body.position,
+                expected_location=(body.expected_workspace_id, body.expected_parent_id, body.expected_position),
             )
         except knowledge.RevisionConflict:
             raise HTTPException(409, "A localização da página mudou. Recarregue a árvore.") from None

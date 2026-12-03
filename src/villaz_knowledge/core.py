@@ -142,7 +142,7 @@ def move_page(db, identifier, parent, position, *, expected_location=None):
         if page['status'] != 'active':
             raise ValueError('Página na lixeira.')
         workspace, old_parent = page['workspace_id'], page['parent_id']
-        if expected_location is not None and expected_location != (old_parent, page['position']):
+        if expected_location is not None and expected_location != (workspace, old_parent, page['position']):
             raise knowledge.RevisionConflict('Localização da página divergente.')
         _validate_parent(db, workspace, identifier, parent)
         target = _siblings(db, workspace, parent, identifier)

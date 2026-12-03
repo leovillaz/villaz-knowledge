@@ -155,6 +155,7 @@ export default function ManageDialog(props: Props) {
       {
         parent_id: destination,
         position,
+        expected_workspace_id: props.workspace,
         expected_parent_id: current.parent_id,
         expected_position: current.position,
       },
