@@ -25,6 +25,7 @@ from villaz_knowledge import (
     workspace_scope as scope,
     core,
     knowledge,
+    lifecycle,
 )
 
 from villaz_knowledge.identity_candidate import (
@@ -41,7 +42,7 @@ from villaz_knowledge.api.auth_v2 import (
 
 open_scope_database = partial(
     candidate_database,
-    version=scope.SCOPE_CANDIDATE_VERSION,
+    version=scope.COMPATIBLE_SCOPE_VERSIONS,
 )
 
 
@@ -492,6 +493,7 @@ def create_knowledge_test_app(path):
                 db, token, workspace_id,
                 acl.Action.DELETE_EMPTY_WORKSPACE,
             )
+            lifecycle.reject_legacy_mutation(db)
 
             auth.require_recent_authentication(
                 auth.require_session(db, token)
@@ -684,6 +686,7 @@ def create_knowledge_test_app(path):
                 db, token, page_id,
                 acl.Action.TRASH_PAGE,
             )
+            lifecycle.reject_legacy_mutation(db)
 
             _check_page_version(access, page, body)
 
@@ -944,5 +947,9 @@ def create_knowledge_test_app(path):
     )
 
     register_sharing_routes(app, path)
+
+    from villaz_knowledge.api.lifecycle_v2 import register_lifecycle_routes
+
+    register_lifecycle_routes(app, unit)
 
     return app

@@ -1,4 +1,5 @@
 import { useKnowledgeApi } from './KnowledgeContext'
+import { LifecycleConfirm } from './ContentLifecycle'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { type Page, type PageNode, type Workspace } from './api'
 
@@ -117,6 +118,21 @@ export default function WorkspaceDialog({ active, operation, workspace, others, 
       pending.current = false
       setBusy(false)
     }
+  }
+
+  if (v2 && operation === 'delete') {
+    return (
+      <dialog ref={modal} className="create-dialog" aria-labelledby="workspace-dialog-title"
+        onCancel={event => { event.preventDefault(); if (!pending.current) onClose() }}>
+        <header className="panel-heading" id="workspace-dialog-title">Excluir workspace</header>
+        <LifecycleConfirm workspace={workspace.id} operation="workspace-trash"
+          onPending={value => { pending.current = value }}
+          onCancel={onClose} onDone={() => {
+            onChanged(workspace, true)
+            onClose()
+          }} />
+      </dialog>
+    )
   }
 
   return (

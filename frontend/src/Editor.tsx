@@ -1,6 +1,6 @@
 import { pagePrecondition } from './KnowledgeContext'
 import { useKnowledgeApi } from './KnowledgeContext'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Bold, Italic, Heading2, List, ListChecks,
   Code, Quote, Table2, Save, X,
@@ -12,6 +12,8 @@ import { formatMarkdownList } from './markdownLists'
 import { savePage } from './mutations'
 
 type Mode = 'edit' | 'preview' | 'split'
+
+export type DraftState = { dirty: boolean; saving: boolean }
 
 const tools = [
   { label: 'Negrito', icon: Bold, before: '**', after: '**', text: 'Texto' },
@@ -28,10 +30,12 @@ export default function Editor({
   page,
   onSaved,
   onCancel,
+  onDraftState,
 }: {
   page: Page
   onSaved: (page: Page) => void
   onCancel: () => void
+  onDraftState?: (state: DraftState) => void
 }) {
   const [title, setTitle] = useState(page.title)
   const { request, v2 } = useKnowledgeApi()
@@ -48,6 +52,14 @@ export default function Editor({
   const dirty =
     title !== baseline.title ||
     content !== baseline.content
+
+  useLayoutEffect(() => {
+    onDraftState?.({ dirty, saving })
+  }, [dirty, saving, onDraftState])
+
+  useLayoutEffect(() => () => {
+    onDraftState?.({ dirty: false, saving: false })
+  }, [onDraftState])
 
   useEffect(() => {
     if (!dirty) return

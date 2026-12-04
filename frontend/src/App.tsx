@@ -9,11 +9,12 @@ import {
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import Editor from './Editor'
+import Editor, { type DraftState } from './Editor'
 import CreateDialog from './CreateDialog'
 import ManageDialog, { type Tab } from './ManageDialog'
 import ContextMenu from './ContextMenu'
 import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
+import { WorkspaceTrashDialog } from './ContentLifecycle'
 import Library from './Library'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
 import { FolderKanban } from 'lucide-react'
@@ -208,6 +209,7 @@ export default function App({
   const [sidebar, setSidebar] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<DraftState>({ dirty: false, saving: false })
   const [view, setView] =
     useState<'pages' | 'projects' | 'conversations'>('pages')
   const [conversationToOpen, setConversationToOpen] = useState('')
@@ -216,6 +218,7 @@ export default function App({
   const [workspaceAction, setWorkspaceAction] = useState<{
     target: Workspace; operation: WorkspaceOperation
   } | null>(null)
+  const [showWorkspaceTrash, setShowWorkspaceTrash] = useState(false)
   const [creating, setCreating] = useState<{
     kind: 'workspace' | 'page'; root?: boolean; child?: boolean
   } | null>(null)
@@ -232,6 +235,7 @@ export default function App({
   const [tagMatches, setTagMatches] = useState<{ key: string; ids: Set<string> }>()
   const [filterError, setFilterError] = useState('')
   const pageBusy = editing || restoring
+  const navigationBusy = restoring || (v2 ? draft.saving : editing)
   const menuButton = useRef<HTMLButtonElement>(null)
   const filterKey = JSON.stringify([workspace, tagIds, tagRefresh])
 
@@ -408,8 +412,28 @@ export default function App({
     return () => controller.abort()
   }, [active, workspace, tagIds, filterKey])
 
+  function confirmLeavingDraft() {
+    return !draft.saving && (
+      !editing || !draft.dirty ||
+      window.confirm('Descartar alterações não salvas?')
+    )
+  }
+
+  function leavePage() {
+    if (navigationBusy || !confirmLeavingDraft()) return false
+    setEditing(false)
+    return true
+  }
+
+  function changeView(next: typeof view) {
+    if (view !== next && !leavePage()) return
+    if (next === 'conversations') setConversationToOpen('')
+    setView(next)
+    setSidebar(false)
+  }
+
   function openConversation(id: string) {
-    if (pageBusy) return
+    if (!leavePage()) return
     setPageAction(null)
     setConversationToOpen(id)
     setView('conversations')
@@ -424,13 +448,15 @@ export default function App({
   }, [pages, pageToOpen])
 
   function selectPage(id: string) {
-    if (pageBusy) return
+    if (editing && view === 'pages' && selected === id) return false
+    if (!leavePage()) return false
     setPageAction(null)
     setView('pages')
     if (selected !== id) setLoading(true)
     setSelected(id)
     previewRevision(null)
     setSidebar(false)
+    return true
   }
 
   function previewRevision(value: Revision | null) {
@@ -489,6 +515,10 @@ export default function App({
   }, [pageAction, view, loading, page])
 
   function openWorkspace(id: string) {
+    if (v2) {
+      if (editing && workspace === id && view === 'pages') return
+      if (!leavePage()) return
+    }
     setPageAction(null)
     setPageToOpen('')
     setQuery('')
@@ -522,7 +552,7 @@ export default function App({
           setManaging('trash')
         } },
         ...(owner ? [
-          { label: 'Excluir workspace vazio', run: () => open('delete') },
+          { label: v2 ? 'Excluir workspace' : 'Excluir workspace vazio', run: () => open('delete') },
         ] : []),
       ]} />
   }
@@ -659,6 +689,15 @@ export default function App({
         />
       )}
 
+      {showWorkspaceTrash && (
+        <WorkspaceTrashDialog onClose={() => setShowWorkspaceTrash(false)}
+          onRestored={async () => {
+            const updated = await api.workspaces()
+            setWorkspaces(updated)
+            if (!workspace) openWorkspace(updated[0]?.id || '')
+          }} />
+      )}
+
       {creating && (
         <CreateDialog
           active={active}
@@ -713,28 +752,24 @@ export default function App({
         <nav className="workspace-list">
           <button
             className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
-            disabled={pageBusy}
-            onClick={() => { setView('pages'); setSidebar(false) }}
+            disabled={navigationBusy}
+            onClick={() => changeView('pages')}
           >
             <BookOpen size={17} /> Páginas
           </button>
 
           <button
             className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
-            disabled={pageBusy}
-            onClick={() => { setView('projects'); setSidebar(false) }}
+            disabled={navigationBusy}
+            onClick={() => changeView('projects')}
           >
             <FolderKanban size={17} /> Projetos
           </button>
 
           <button
             className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
-            disabled={pageBusy}
-            onClick={() => {
-              setConversationToOpen('')
-              setView('conversations')
-              setSidebar(false)
-            }}
+            disabled={navigationBusy}
+            onClick={() => changeView('conversations')}
           >
             <MessageSquare size={17} /> Conversas
           </button>
@@ -772,7 +807,7 @@ export default function App({
           {workspaces.map(w => (
             <div className="context-row" key={w.id}>
               <button className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
-                disabled={pageBusy} onClick={() => openWorkspace(w.id)}>
+                disabled={navigationBusy} onClick={() => openWorkspace(w.id)}>
                 <Folder size={17} />
                 <span>{w.name}{v2 && (
                   <small className="muted"> · {w.role}</small>
@@ -782,6 +817,8 @@ export default function App({
             </div>
           ))}
         </nav>
+        {v2 && <button className="hud-button" disabled={!active || pageBusy}
+          onClick={() => setShowWorkspaceTrash(true)}>Workspaces excluídos</button>}
 
         <div className="hud-divider" />
 
@@ -839,7 +876,7 @@ export default function App({
               nodes={matching ? withAncestors(pages, matching) : pages}
               selected={selected}
               onSelect={selectPage}
-              selectionDisabled={restoring}
+              selectionDisabled={restoring || (v2 && draft.saving)}
               matching={matching}
               renderMenu={pageMenu}
             />
@@ -861,10 +898,8 @@ export default function App({
             <div className="muted small">{identityName}</div>
           )}
           {onAccount && (
-            <button className="hud-button" onClick={() => {
-              if (window.confirm(
-                'Abrir conta? Alterações não salvas serão descartadas.'
-              )) onAccount()
+            <button className="hud-button" disabled={navigationBusy} onClick={() => {
+              if (confirmLeavingDraft()) onAccount()
             }}>Minha conta</button>
           )}
           <div className="system-status">
@@ -873,8 +908,10 @@ export default function App({
           </div>
           <div className="muted small">LOCAL-FIRST // SQLite {session?.schema_version || '—'}</div>
           <div className="environment">{environment}</div>
-          <button className="hud-button" disabled={loggingOut} onClick={() => {
-            if (!editing || window.confirm('Sair e descartar alterações não salvas?')) onLogout()
+          <button className="hud-button" disabled={loggingOut || (v2 && draft.saving)} onClick={() => {
+            const confirmed = v2 ? confirmLeavingDraft()
+              : !editing || window.confirm('Sair e descartar alterações não salvas?')
+            if (confirmed) onLogout()
           }}>
             <LogOut size={15} /> {loggingOut ? 'Saindo…' : 'Sair'}
           </button>
@@ -941,10 +978,9 @@ export default function App({
               <button
                 className="search-result"
                 key={result.id}
-                disabled={restoring}
+                disabled={restoring || (v2 && draft.saving)}
                 onClick={() => {
-                  selectPage(result.id)
-                  setQuery('')
+                  if (selectPage(result.id) || !v2) setQuery('')
                 }}
               >
                 <strong>{result.title}</strong>
@@ -1023,6 +1059,7 @@ export default function App({
                 <Editor
                   key={selected}
                   page={page}
+                  onDraftState={v2 ? setDraft : undefined}
                   onSaved={saved => {
                     updatePage(saved)
                     setEditing(false)
@@ -1111,7 +1148,7 @@ export default function App({
                     <button
                       key={s.id}
                       className="linked-item"
-                      disabled={pageBusy}
+                      disabled={navigationBusy}
                       onClick={() => openConversation(s.id)}
                     >
                       <MessageSquare size={14} />

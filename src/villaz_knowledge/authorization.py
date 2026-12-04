@@ -15,6 +15,7 @@ from villaz_knowledge.identity import _operation
 from villaz_knowledge.identity_candidate import (
     CANDIDATE_VERSION,
     CANDIDATE_APPLICATION_ID,
+    LIFECYCLE_VERSION,
 )
 
 
@@ -58,6 +59,7 @@ class Action(StrEnum):
 
     RENAME_WORKSPACE = "rename_workspace"
     DELETE_EMPTY_WORKSPACE = "delete_empty_workspace"
+    MANAGE_LIFECYCLE = "manage_lifecycle"
     RESTORE_REVISION = "restore_revision"
     MANAGE_MEMBERS = "manage_members"
     TRANSFER_OWNERSHIP = "transfer_ownership"
@@ -88,6 +90,7 @@ EDITOR_ACTIONS = VIEWER_ACTIONS | frozenset({
 OWNER_ACTIONS = EDITOR_ACTIONS | frozenset({
     Action.RENAME_WORKSPACE,
     Action.DELETE_EMPTY_WORKSPACE,
+    Action.MANAGE_LIFECYCLE,
     Action.RESTORE_REVISION,
     Action.MANAGE_MEMBERS,
     Action.TRANSFER_OWNERSHIP,
@@ -347,9 +350,15 @@ class WorkspaceAccess:
     acl_version: int
 
 
+def _active_workspace_sql(db):
+    if db.execute("PRAGMA user_version").fetchone()[0] < LIFECYCLE_VERSION:
+        return ""
+    return "AND NOT EXISTS (SELECT 1 FROM discarded_workspaces x WHERE x.workspace_id=w.id)"
+
+
 def _workspace_role(db, principal_id, workspace_id):
     row = db.execute(
-        """
+        f"""
         SELECT
             w.id,
             w.acl_version,
@@ -366,6 +375,7 @@ def _workspace_role(db, principal_id, workspace_id):
               w.owner_id=?
               OR m.principal_id IS NOT NULL
           )
+          {_active_workspace_sql(db)}
         """,
         (
             principal_id,
@@ -420,7 +430,7 @@ def list_accessible_workspaces(db, token):
     context = auth.require_session(db, token)
 
     rows = db.execute(
-        """
+        f"""
         SELECT
             w.id,
             w.name,
@@ -433,8 +443,8 @@ def list_accessible_workspaces(db, token):
         LEFT JOIN workspace_memberships m
             ON m.workspace_id=w.id
            AND m.principal_id=?
-        WHERE w.owner_id=?
-           OR m.principal_id IS NOT NULL
+        WHERE (w.owner_id=? OR m.principal_id IS NOT NULL)
+          {_active_workspace_sql(db)}
         ORDER BY w.name, w.id
         """,
         (

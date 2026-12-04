@@ -11,10 +11,12 @@ from villaz_knowledge import authorization as acl
 from villaz_knowledge import core, knowledge
 from villaz_knowledge.identity_candidate import (
     CANDIDATE_APPLICATION_ID,
+    LIFECYCLE_VERSION,
 )
 
 
 SCOPE_CANDIDATE_VERSION = 6004
+COMPATIBLE_SCOPE_VERSIONS = (SCOPE_CANDIDATE_VERSION, LIFECYCLE_VERSION)
 
 
 class ScopeConflict(ValueError):
@@ -645,7 +647,7 @@ def _require_scope_schema(db):
     if (
         db.execute(
             "PRAGMA user_version"
-        ).fetchone()[0] != SCOPE_CANDIDATE_VERSION
+        ).fetchone()[0] not in COMPATIBLE_SCOPE_VERSIONS
         or db.execute(
             "PRAGMA application_id"
         ).fetchone()[0] != CANDIDATE_APPLICATION_ID

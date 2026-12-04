@@ -90,7 +90,7 @@ function KnowledgeHome({
       <App
         session={{
           environment: 'dev',
-          schema_version: 6004,
+          schema_version: 6005,
           csrf_token: client.session.csrf_token,
         }}
         onLogout={onLogout}

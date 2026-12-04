@@ -1,5 +1,6 @@
 import { pagePrecondition } from './KnowledgeContext'
 import { useKnowledgeApi } from './KnowledgeContext'
+import { LifecycleConfirm } from './ContentLifecycle'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageSources from './PageSources'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
@@ -54,6 +55,10 @@ export default function ManageDialog(props: Props) {
     props.page?.parent_id || ''
   )
   const [completed, setCompleted] = useState(false)
+  const [trashAction, setTrashAction] = useState<{
+    operation: 'page-restore' | 'page-purge' | 'trash-empty'
+    pageId?: string
+  } | null>(null)
 
   const modal = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
@@ -571,7 +576,17 @@ export default function ManageDialog(props: Props) {
               />
             )}
 
-            {tab === 'trash' && (
+            {tab === 'trash' && trashAction && (
+              <LifecycleConfirm workspace={props.workspace} {...trashAction}
+                onPending={value => { pending.current = value }}
+                onCancel={() => setTrashAction(null)}
+                onDone={async () => {
+                  await props.onChanged(trashAction.operation === 'page-restore' ? trashAction.pageId : undefined)
+                  props.onClose()
+                }} />
+            )}
+
+            {tab === 'trash' && !trashAction && (
               <>
                 <h3><Trash2 size={16} /> Lixeira</h3>
 
@@ -583,6 +598,10 @@ export default function ManageDialog(props: Props) {
                       <button
                         className="hud-button"
                         onClick={() => {
+                          if (v2) {
+                            setTrashAction({ operation: 'page-restore', pageId: n.id })
+                            return
+                          }
                           const original = active.find(
                             a => a.id === n.parent_id
                           )
@@ -615,6 +634,10 @@ export default function ManageDialog(props: Props) {
                       >
                         Recuperar
                       </button>
+                      {v2 && canOwn && <button className="hud-button danger"
+                        onClick={() => setTrashAction({ operation: 'page-purge', pageId: n.id })}>
+                        Excluir permanentemente
+                      </button>}
                     </div>
                   ))
                 }
@@ -622,11 +645,25 @@ export default function ManageDialog(props: Props) {
                 {!nodes.some(n => n.status === 'trashed') && (
                   <p className="muted">Lixeira vazia.</p>
                 )}
+                {v2 && canOwn && nodes.some(n => n.status === 'trashed') && (
+                  <button className="hud-button danger"
+                    onClick={() => setTrashAction({ operation: 'trash-empty' })}>Esvaziar lixeira</button>
+                )}
 
               </>
             )}
 
-            {tab === 'discard' && page && (
+            {tab === 'discard' && page && v2 && (
+              <LifecycleConfirm workspace={props.workspace} pageId={pageId} operation="page-trash"
+                onPending={value => { pending.current = value }}
+                onCancel={props.onClose}
+                onDone={async () => {
+                  await props.onChanged()
+                  props.onClose()
+                }} />
+            )}
+
+            {tab === 'discard' && page && !v2 && (
                   <>
 
                     <button

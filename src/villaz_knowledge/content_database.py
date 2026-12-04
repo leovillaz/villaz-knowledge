@@ -18,7 +18,7 @@ from villaz_knowledge.identity_candidate import (
 )
 
 from villaz_knowledge.workspace_scope import (
-    SCOPE_CANDIDATE_VERSION,
+    COMPATIBLE_SCOPE_VERSIONS,
 )
 
 
@@ -56,6 +56,32 @@ class ContentConnection(_DomainConnection):
 
     _session_lookup_enabled = False
     _fts_flush_required = False
+    _purge_target = None
+
+    def purge_trashed_page(self, workspace_id, page_id):
+        if not self.in_transaction or self._purge_target is not None:
+            raise RuntimeError("Expurgo requer uma transação de conteúdo.")
+        if not self.execute("""
+            SELECT 1 FROM pages p JOIN documents d ON d.id=p.document_id
+            WHERE p.workspace_id=? AND p.document_id=? AND d.status='trashed'
+        """, (workspace_id, page_id)).fetchone():
+            raise LookupError("Página descartada não encontrada.")
+
+        self._purge_target = page_id
+        try:
+            self.execute("DELETE FROM discarded_page_batches WHERE page_id=?", (page_id,))
+            self.execute("DELETE FROM page_tags WHERE page_id=?", (page_id,))
+            self.execute("DELETE FROM page_conversations WHERE page_id=?", (page_id,))
+            self.execute("""
+                DELETE FROM page_references
+                WHERE workspace_id=? AND (source_id=? OR target_id=?)
+            """, (workspace_id, page_id, page_id))
+            self.execute("DELETE FROM pages WHERE document_id=?", (page_id,))
+            self.execute("DELETE FROM document_revisions WHERE document_id=?", (page_id,))
+            self.execute("DELETE FROM document_generations WHERE document_id=?", (page_id,))
+            self.execute("DELETE FROM documents WHERE id=?", (page_id,))
+        finally:
+            self._purge_target = None
 
     def cursor(self, factory=ContentCursor):
         if factory is not ContentCursor:
@@ -130,6 +156,8 @@ CONTENT_TABLES = frozenset({
     "conversation_projects",
     "message_nodes",
     "workspace_memberships",
+    "discarded_workspaces",
+    "discarded_page_batches",
 })
 
 
@@ -207,6 +235,8 @@ DELETE_TABLES = {
     "page_references",
     "page_conversations",
     "conversation_projects",
+    "discarded_workspaces",
+    "discarded_page_batches",
 }
 
 
@@ -360,6 +390,8 @@ def _authorizer(db, *, writable):
             )
 
         if arg1 == "document_generations":
+            if action == sqlite3.SQLITE_DELETE and db._purge_target is not None:
+                return allow
             valid_insert = (
                 action == sqlite3.SQLITE_INSERT
                 and trigger == "document_generation_insert"
@@ -381,7 +413,7 @@ def _authorizer(db, *, writable):
             if action == sqlite3.SQLITE_DELETE:
                 return (
                     allow
-                    if trigger == "document_revision_truncate"
+                    if trigger == "document_revision_truncate" or db._purge_target is not None
                     else deny
                 )
 
@@ -404,6 +436,10 @@ def _authorizer(db, *, writable):
             )
 
         if action == sqlite3.SQLITE_UPDATE:
+            if arg1 == "workspaces" and arg2 == "acl_version":
+                return allow if trigger in {
+                    "discarded_workspace_insert_acl", "discarded_workspace_delete_acl",
+                } else deny
             if arg1 == "sessions":
                 return (
                     allow
@@ -421,6 +457,8 @@ def _authorizer(db, *, writable):
             )
 
         if action == sqlite3.SQLITE_DELETE:
+            if arg1 in {"pages", "documents"}:
+                return allow if db._purge_target is not None else deny
             return (
                 allow if arg1 in DELETE_TABLES else deny
             )
@@ -436,7 +474,7 @@ def content_database(path, *, writable=False):
 
     with candidate_database(
         path,
-        version=SCOPE_CANDIDATE_VERSION,
+        version=COMPATIBLE_SCOPE_VERSIONS,
         factory=ContentConnection,
     ) as db:
 

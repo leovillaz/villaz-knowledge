@@ -1,3 +1,4 @@
+import { confirmRevisionIdentity } from './RevisionReauthentication'
 import { pagePrecondition, assertHistorySnapshot } from './KnowledgeContext'
 import { request, type Page, type Revision } from './api'
 
@@ -45,15 +46,39 @@ export async function restorePageRevision(
   if (transport) {
     assertHistorySnapshot(page, revision)
 
-    return transport<Page>(
-      `/pages/${encodeURIComponent(page.document_id)}/revisions/${revision.revision}/restore`,
-      'POST',
-      {
-        ...pagePrecondition(page),
-        expected_target_created_at: revision.created_at,
-        confirmed_delete_count: page.revision - revision.revision,
-      },
+    // CP04-E5: preserva o snapshot durante a reautenticacao.
+    const path =
+      `/pages/${encodeURIComponent(page.document_id)}/revisions/${revision.revision}/restore`
+
+    const body = {
+      ...pagePrecondition(page),
+      expected_target_created_at: revision.created_at,
+      confirmed_delete_count: page.revision - revision.revision,
+    }
+
+    const restore = () => transport<Page>(
+      path, 'POST', body,
     )
+
+    try {
+      return await restore()
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        error.message !== 'Reautenticação obrigatória.'
+      ) {
+        throw error
+      }
+    }
+
+    await confirmRevisionIdentity(
+      transport,
+      revision.revision,
+      page.revision,
+    )
+
+    // Repete apenas uma vez, com o mesmo snapshot.
+    return restore()
   }
 
   return request<Page>(`/pages/${encodeURIComponent(page.document_id)}/revisions/${revision.revision}/restore`, 'POST', {

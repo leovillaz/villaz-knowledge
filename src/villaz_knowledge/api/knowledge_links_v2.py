@@ -12,6 +12,7 @@ from villaz_knowledge import (
     authorization as acl,
     core,
     knowledge,
+    lifecycle,
     queries,
 )
 
@@ -589,6 +590,7 @@ def register_management_routes(app, unit):
                 acl.Action.RESTORE_PAGE,
                 trashed=True,
             )
+            lifecycle.reject_legacy_mutation(db)
 
             _check_page_version(access, page, body)
 

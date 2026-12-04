@@ -26,6 +26,7 @@ from villaz_knowledge.auth_sessions import (
 
 
 CANDIDATE_VERSION = 6002
+LIFECYCLE_VERSION = 6005
 CANDIDATE_APPLICATION_ID = 0x565A4332
 
 
@@ -232,10 +233,10 @@ def candidate_database(
     path, *, version=CANDIDATE_VERSION,
     factory=sqlite3.Connection,
 ):
-    if version not in (CANDIDATE_VERSION, 6004):
-        raise CandidateError("Versão experimental inválida.")
-
     """Abre somente fixtures explicitamente identificadas."""
+    versions = version if isinstance(version, tuple) else (version,)
+    if not versions or any(v not in (CANDIDATE_VERSION, 6004, LIFECYCLE_VERSION) for v in versions):
+        raise CandidateError("Versão experimental inválida.")
 
     path = Path(path)
 
@@ -266,10 +267,9 @@ def candidate_database(
         cached_statements=0,
     )) as db:
 
+        current = db.execute("PRAGMA user_version").fetchone()[0]
         if (
-            db.execute(
-                "PRAGMA user_version"
-            ).fetchone()[0] != version
+            current not in versions
 
             or db.execute(
                 "PRAGMA application_id"
@@ -280,5 +280,12 @@ def candidate_database(
             )
 
         db.execute("PRAGMA foreign_keys=ON")
+        if current == LIFECYCLE_VERSION:
+            db.create_function(
+                "villaz_purge_target", 1,
+                lambda document_id: int(
+                    document_id == getattr(db, "_purge_target", None)
+                ),
+            )
 
         yield db
