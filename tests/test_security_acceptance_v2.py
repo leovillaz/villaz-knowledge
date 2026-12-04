@@ -472,7 +472,15 @@ class SecurityAcceptanceTests(unittest.TestCase):
             if template.startswith((
                 "/api/v2/auth/",
                 "/api/v2/me/",
+                "/api/v2/admin/",
             )):
+                continue
+
+            from villaz_knowledge.api.sharing_v2 import (
+                SHARING_PATHS,
+            )
+
+            if template in SHARING_PATHS:
                 continue
 
             relative = template.removeprefix(

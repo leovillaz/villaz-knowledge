@@ -34,7 +34,7 @@ from villaz_knowledge.identity_candidate import (
 from villaz_knowledge.api.auth_v2 import (
     create_auth_test_app,
     dev_transport,
-    get_token,
+    bound_read_token,
     csrf_token,
 )
 
@@ -270,7 +270,7 @@ def create_knowledge_test_app(path):
         token = (
             csrf_token(request, transport)
             if write
-            else get_token(request, transport)
+            else bound_read_token(request, transport)
         )
 
         try:
@@ -932,5 +932,17 @@ def create_knowledge_test_app(path):
     )
 
     register_search_routes(app, unit)
+
+    from villaz_knowledge.api.admin_v2 import (
+        register_admin_routes,
+    )
+
+    register_admin_routes(app, path)
+
+    from villaz_knowledge.api.sharing_v2 import (
+        register_sharing_routes,
+    )
+
+    register_sharing_routes(app, path)
 
     return app

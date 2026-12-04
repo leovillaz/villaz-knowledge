@@ -357,12 +357,15 @@ class WorkspaceSearchTests(unittest.TestCase):
         )
 
     def test_import_requires_csrf(self):
+        saved_csrf = self.client.headers["X-VillaZ-CSRF"]
         self.client.headers.pop("X-VillaZ-CSRF")
 
         self.import_records(
             [conversation()],
             status=403,
         )
+
+        self.client.headers["X-VillaZ-CSRF"] = saved_csrf
 
         self.assertEqual(
             self.catalog()["total"], 0

@@ -8,7 +8,7 @@ import '@fontsource/quicksand/600.css'
 import '@fontsource/quicksand/700.css'
 import '@fontsource/jetbrains-mono/400.css'
 
-import Authentication from './Authentication'
+import Authentication from './AuthenticationEntry'
 import './styles.css'
 
 createRoot(document.getElementById('root')!).render(

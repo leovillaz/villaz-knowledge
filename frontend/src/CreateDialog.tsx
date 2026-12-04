@@ -1,6 +1,7 @@
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { FolderPlus, FilePlus, X } from 'lucide-react'
-import { request, type Workspace, type Page } from './api'
+import { type Workspace, type Page } from './api'
 
 type Props = {
   active: boolean
@@ -16,6 +17,7 @@ type Props = {
 }
 
 export default function CreateDialog(props: Props) {
+  const { request } = useKnowledgeApi()
   const [name, setName] = useState('')
   const [location, setLocation] =
     useState<'root' | 'child'>(props.initialChild ? 'child' : 'root')

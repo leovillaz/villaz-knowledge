@@ -1,6 +1,6 @@
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useState } from 'react'
 import { Search, X } from 'lucide-react'
-import { request } from './api'
 
 export type Conversation = {
   id: string
@@ -23,6 +23,7 @@ export function useConversationResults({
   messages?: boolean
 }) {
   const [filters, setFilters] = useState({ q: '', mode: 'title' as Mode, offset: 0, attempt: 0 })
+  const { request, v2, workspace } = useKnowledgeApi()
   const { q, mode, offset, attempt } = filters
   const params = new URLSearchParams({ q, mode, offset: String(offset), limit: String(pageSize) })
   if (excludePage) params.set('exclude_page_id', excludePage)
@@ -31,16 +32,19 @@ export function useConversationResults({
   if (messageSearch) params.set('paginated', 'true')
   else params.set('contract', 'catalog-v1')
   const url = (messageSearch ? '/conversations/search?' : '/conversations?') + params
-  const key = JSON.stringify([url, refresh, attempt])
+  const key = JSON.stringify([
+    url, refresh, attempt,
+    v2 ? workspace?.id : undefined,
+  ])
   const [state, setState] = useState<{ key: string; result?: Results; error?: string }>()
 
   useEffect(() => {
-    if (!active) return
+    if (!active || (v2 && !workspace?.id)) return
     const controller = new AbortController()
     request<Results>(url, 'GET', undefined, controller.signal).then(result => {
       if (controller.signal.aborted) return
       if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total)
-          || (!messageSearch && result.contract !== 'catalog-v1')) {
+          || (!v2 && !messageSearch && result.contract !== 'catalog-v1')) {
         throw new Error('Pesquisa incompatível com a API em execução. Atualize e reinicie a API e o frontend DEV.')
       }
       if (offset > 0 && offset >= result.total) {
@@ -53,7 +57,7 @@ export function useConversationResults({
       if (!controller.signal.aborted) setState({ key, error: error.message })
     })
     return () => controller.abort()
-  }, [active, key, messageSearch, offset, url])
+  }, [active, key, messageSearch, offset, url, request, v2, workspace?.id])
 
   const current = active && state?.key === key ? state : undefined
   return {

@@ -1,3 +1,4 @@
+import { pagePrecondition, assertHistorySnapshot } from './KnowledgeContext'
 import { request, type Page, type Revision } from './api'
 
 export function savePage(
@@ -36,7 +37,25 @@ export function confirmRevisionRestore(page: Page, revision: Revision) {
   )
 }
 
-export function restorePageRevision(page: Page, revision: Revision): Promise<Page> {
+export async function restorePageRevision(
+  page: Page,
+  revision: Revision,
+  transport?: typeof request,
+): Promise<Page> {
+  if (transport) {
+    assertHistorySnapshot(page, revision)
+
+    return transport<Page>(
+      `/pages/${encodeURIComponent(page.document_id)}/revisions/${revision.revision}/restore`,
+      'POST',
+      {
+        ...pagePrecondition(page),
+        expected_target_created_at: revision.created_at,
+        confirmed_delete_count: page.revision - revision.revision,
+      },
+    )
+  }
+
   return request<Page>(`/pages/${encodeURIComponent(page.document_id)}/revisions/${revision.revision}/restore`, 'POST', {
     expected_revision: page.revision,
     expected_generation: page.generation,

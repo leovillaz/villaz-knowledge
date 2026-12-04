@@ -1,0 +1,129 @@
+.identity-shell-v2 {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.identity-header-v2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+}
+
+.identity-grid-v2 {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.identity-form-v2 {
+  display: grid;
+  gap: 14px;
+}
+
+.identity-form-v2 label {
+  display: grid;
+  gap: 6px;
+}
+
+.identity-form-v2 input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.identity-row-v2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(128, 160, 180, .18);
+  overflow-wrap: anywhere;
+}
+
+.identity-footer-v2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 0;
+  opacity: .7;
+}
+
+@media (max-width: 600px) {
+  .identity-shell-v2 {
+    padding: 12px;
+  }
+
+  .identity-header-v2 {
+    align-items: flex-start;
+  }
+}
+
+/* Administration Center — CP04-C */
+
+.admin-tabs-v2 {
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+
+.admin-card-v2 {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(128, 160, 180, .22);
+  overflow-wrap: anywhere;
+}
+
+.admin-card-v2 .editor-controls {
+  flex-wrap: wrap;
+}
+
+.admin-card-v2 details {
+  padding: 10px 0;
+}
+
+.admin-card-v2 summary {
+  cursor: pointer;
+}
+
+.admin-card-v2 details form {
+  margin-top: 12px;
+}
+
+.admin-fields-v2 {
+  display: grid;
+  gap: 12px;
+  grid-template-columns:
+    repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: end;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.admin-fields-v2 select {
+  width: 100%;
+}
+
+.identity-shell-v2 > .hud-panel {
+  margin-bottom: 14px;
+}
+
+@media (max-width: 600px) {
+  .admin-card-v2 {
+    padding: 10px;
+  }
+
+  .admin-card-v2 .identity-row-v2 {
+    flex-wrap: wrap;
+  }
+}

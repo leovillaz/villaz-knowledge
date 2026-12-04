@@ -92,6 +92,33 @@ def get_token(request, transport):
     return token
 
 
+def bound_read_token(request, transport):
+    """Vincula uma leitura à sessão esperada pelo cliente.
+
+    Evita que uma aba antiga utilize inadvertidamente
+    o cookie de outra identidade autenticada.
+    """
+
+    token = get_token(request, transport)
+
+    submitted = request.headers.getlist(
+        "X-VillaZ-CSRF"
+    )
+
+    if (
+        len(submitted) != 1
+        or not submitted[0].isascii()
+        or not secrets.compare_digest(
+            submitted[0], auth._csrf(token)
+        )
+    ):
+        raise auth.AuthenticationDenied(
+            "Sessão alterada."
+        )
+
+    return token
+
+
 def csrf_token(request, transport):
     require_origin(request, transport)
 
@@ -109,7 +136,11 @@ def csrf_token(request, transport):
         )
     ):
         raise HTTPException(
-            403, "Token CSRF inválido."
+            403,
+            "Token CSRF inválido.",
+            headers={
+                "X-VillaZ-Auth-Error": "csrf",
+            },
         )
 
     return token
@@ -271,7 +302,11 @@ def create_auth_test_app(
         request: Request,
         transport=Depends(dev_transport),
     ):
-        token = get_token(request, transport)
+        token = (
+            bound_read_token(request, transport)
+            if request.headers.getlist("X-VillaZ-CSRF")
+            else get_token(request, transport)
+        )
 
         with open_db(path) as db:
             with auth._transaction(db):

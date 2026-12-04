@@ -1,3 +1,5 @@
+import { pagePrecondition } from './KnowledgeContext'
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useRef, useState } from 'react'
 import {
   Bold, Italic, Heading2, List, ListChecks,
@@ -32,6 +34,7 @@ export default function Editor({
   onCancel: () => void
 }) {
   const [title, setTitle] = useState(page.title)
+  const { request, v2 } = useKnowledgeApi()
   const [content, setContent] = useState(page.content)
   const [baseline, setBaseline] = useState(page)
   const [mode, setMode] = useState<Mode>('split')
@@ -107,13 +110,19 @@ export default function Editor({
     setError('')
 
     try {
-      const saved = await savePage(
-        page.document_id,
-        title,
-        content,
-        baseline.revision,
-        baseline.generation,
-      )
+      const saved = v2
+        ? await request<Page>(
+          `/pages/${encodeURIComponent(page.document_id)}`,
+          'PATCH',
+          { title, content, ...pagePrecondition(baseline) },
+        )
+        : await savePage(
+          page.document_id,
+          title,
+          content,
+          baseline.revision,
+          baseline.generation,
+        )
 
       setBaseline(saved)
       setTitle(saved.title)

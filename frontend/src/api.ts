@@ -27,6 +27,8 @@ export function observeSessionLoss(listener: () => void) {
 export interface Workspace {
   id: string
   name: string
+  role?: 'owner' | 'editor' | 'viewer'
+  acl_version?: number
 }
 
 export interface PageNode {
@@ -46,6 +48,7 @@ export interface Page {
   status: string
   revision: number
   generation?: number
+  acl_version?: number
   project_id: string | null
   updated_at: string
 }
@@ -66,6 +69,13 @@ export interface References {
 }
 
 export interface Revision {
+  snapshot?: {
+    document_id: string
+    workspace_id: string
+    revision: number
+    generation: number
+    acl_version: number
+  }
   revision: number
   title: string
   content: string

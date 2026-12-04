@@ -1,3 +1,5 @@
+import { pagePrecondition } from './KnowledgeContext'
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageSources from './PageSources'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
@@ -6,8 +8,7 @@ import {
   Tag, Link2, ArrowUp, ArrowDown,
 } from 'lucide-react'
 
-import {
-  api, request, type Page, type PageNode, type Tag as PageTag,
+import { type Page, type PageNode, type Tag as PageTag,
   type References, type Revision,
 } from './api'
 
@@ -17,6 +18,7 @@ type ManagedNode = PageNode & {
 }
 
 type Management = {
+  acl_version?: number
   pages: ManagedNode[]
   tags: PageTag[]
 }
@@ -38,6 +40,7 @@ type Props = {
 }
 
 export default function ManageDialog(props: Props) {
+  const { api, request, v2, canOwn } = useKnowledgeApi()
   const tab = props.tab
   const [data, setData] = useState<Management | null>(null)
   const [busy, setBusy] = useState(false)
@@ -161,6 +164,12 @@ export default function ManageDialog(props: Props) {
         expected_workspace_id: props.workspace,
         expected_parent_id: current.parent_id,
         expected_position: current.position,
+        ...(v2 ? pagePrecondition({
+          workspace_id: props.workspace,
+          revision: current.revision,
+          generation: current.generation,
+          acl_version: data?.acl_version,
+        }) : {}),
       },
     ), pageId)
   }
@@ -527,9 +536,12 @@ export default function ManageDialog(props: Props) {
                     ) : (
                       <button
                         className="hud-button"
+                        disabled={!canOwn}
                         onClick={() => {
                           if (!confirmRevisionRestore(page, revision)) return
-                          void run(() => restorePageRevision(page, revision), pageId)
+                          void run(() => restorePageRevision(
+                            page, revision, v2 ? request : undefined
+                          ), pageId)
                         }}
                       >
                         Restaurar conteúdo
@@ -591,6 +603,12 @@ export default function ManageDialog(props: Props) {
                               parent_id: destination,
                               expected_revision: n.revision,
                               expected_generation: n.generation,
+                              ...(v2 ? pagePrecondition({
+                                workspace_id: props.workspace,
+                                revision: n.revision,
+                                generation: n.generation,
+                                acl_version: data?.acl_version,
+                              }) : {}),
                             },
                           ), n.id)
                         }}
@@ -627,6 +645,7 @@ export default function ManageDialog(props: Props) {
                           {
                             expected_revision: page.revision,
                             expected_generation: page.generation,
+                            ...(v2 ? pagePrecondition(page) : {}),
                           },
                         ))
                       }}

@@ -1,5 +1,6 @@
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { api, request, type PageNode, type Workspace } from './api'
+import { type PageNode, type Workspace } from './api'
 import type { Conversation } from './ConversationSearch'
 
 type Project = { id: string; name: string; status: string }
@@ -13,6 +14,7 @@ export default function ConversationLinkDialog({ active, conversation, kind, wor
   onLinked: () => void
 }) {
   const [workspace, setWorkspace] = useState('')
+  const { api, request } = useKnowledgeApi()
   const [options, setOptions] = useState<{ id: string; name: string }[] | null>(null)
   const [target, setTarget] = useState('')
   const [error, setError] = useState('')
