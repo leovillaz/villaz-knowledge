@@ -68,3 +68,53 @@ avaliar a perda dessas alterações.
 O gateway deve ser legível pelo usuário do serviço.
 As variáveis GPG precisam ser expandidas pelo systemd.
 A ferramenta de migração não modifica serviços ou Caddy.
+
+
+## v5 + autenticação v1 → v6 (CP05, ensaio isolado)
+
+A migração multiusuário cria um terceiro banco SQLite a partir de duas
+**cópias independentes, offline**. Não altera o banco PRD, o DEV em uso,
+a configuração, serviços ou a release ativa. A API v1 continua no v5.
+O v6 ainda não constitui autorização de cutover.
+
+Prepare um diretório absoluto privado (0700), pertencente ao usuário
+que executará a ferramenta, com as duas cópias consistentes em arquivos
+0600, sem links físicos adicionais, links simbólicos ou sidecars
+`-wal`, `-shm`, `-journal`. Obtenha ambas as cópias na mesma janela
+sem escritores; a confirmação da CLI não é um mecanismo de lock
+distribuído. Nunca copie um SQLite ativo ignorando seu WAL.
+
+Exemplo exclusivamente para ensaio sintético (substitua o ID pelo
+workspace realmente presente na cópia):
+
+```bash
+python -m villaz_knowledge.migrate_v6 \
+  --directory /caminho/privado/ensaio-v6 \
+  --knowledge knowledge-v5.sqlite3 \
+  --auth auth-v1.sqlite3 \
+  --destination knowledge-v6.sqlite3 \
+  --username legacy-admin \
+  --display-name "Administrador legado" \
+  --fallback-workspace-id ID_DO_WORKSPACE \
+  --confirm-isolated-offline
+```
+
+Os nomes de arquivo devem ser distintos e não podem conter caminhos.
+A CLI recusa os bancos indicados pelas variáveis `VILLAZ_DATABASE`,
+`VILLAZ_AUTH_DATABASE` e `VILLAZ_PRD_DATABASE` quando presentes,
+mas não consegue descobrir todos os bancos de serviços externos.
+O operador deve garantir que as origens não são bancos ativos.
+
+O mecanismo preserva as colunas legadas por inventário lógico de
+contagens e hashes, converte a identidade administrativa com hash
+compatível, não importa sessões antigas, mapeia projetos e conversas
+(inclusive vínculos históricos) aos workspaces e valida integridade,
+FKs e os índices FTS5. Recursos sem vínculo recebem o workspace
+informado; conflitos de escopo interrompem a migração.
+A publicação é atômica e não sobrescreve o destino. Erros da CLI
+retornam código diferente de zero e uma categoria, sem conteúdo
+privado ou caminhos no relatório. Um erro de persistência após a
+publicação pode exigir inspeção do destino isolado antes de nova tentativa.
+
+A migração não substitui as futuras verificações de backup/restore,
+FKs compostas adicionais, homologação real em cópia e cutover.

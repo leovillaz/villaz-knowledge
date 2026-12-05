@@ -12,6 +12,7 @@ from test_workspace_search_v2 import (
 from villaz_knowledge import (
     auth_sessions as auth,
     authorization as acl,
+    lifecycle,
 )
 
 from villaz_knowledge.content_database import (
@@ -361,6 +362,7 @@ class SecurityAcceptanceTests(unittest.TestCase):
     def test_route_inventory_and_default_denial(self):
         """Toda rota de conhecimento registrada entra na matriz."""
 
+        lifecycle.migrate_candidate(self.path)
         version = self.page_version()
 
         workspace = self.workspace
@@ -507,6 +509,26 @@ class SecurityAcceptanceTests(unittest.TestCase):
                     "revision": 1,
                 }
 
+                if relative == "/workspaces/{workspace_id}/lifecycle/{operation}":
+                    for operation in (
+                        "workspace-trash", "workspace-restore",
+                        "page-trash", "page-restore", "page-purge", "trash-empty",
+                    ):
+                        path = relative.format(**values, operation=operation)
+                        page_id = self.page if operation.startswith("page-") else None
+                        kwargs = (
+                            {"params": {"page_id": page_id} if page_id else {}}
+                            if method == "GET" else
+                            {"json": {"page_id": page_id, "fingerprint": "0" * 64,
+                                      "expected_acl_version": 1, "confirmation": ""}}
+                        )
+                        with self.subTest(method=method, operation=operation):
+                            result = anonymous.request(method, "/api/v2" + path, **kwargs)
+                            self.assertIn(result.status_code, (401, 403), result.text)
+                            result = self.peer.request(method, "/api/v2" + path, **kwargs)
+                            self.assertEqual(result.status_code, 404, result.text)
+                    continue
+
                 path = relative.format(**values)
 
                 params = {
@@ -545,7 +567,11 @@ class SecurityAcceptanceTests(unittest.TestCase):
                     #
                     # Listar workspaces próprios e criar
                     # workspace são operações legítimas.
-                    if relative != "/workspaces":
+                    if relative == "/trashed-workspaces":
+                        result = self.peer.request(method, "/api/v2" + path, **kwargs)
+                        self.assertEqual(result.status_code, 200, result.text)
+                        self.assertEqual(result.json(), [])
+                    elif relative != "/workspaces":
                         result = self.peer.request(
                             method,
                             "/api/v2" + path,
