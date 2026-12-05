@@ -7,6 +7,7 @@ from collections import defaultdict
 from uuid import uuid4
 
 from villaz_knowledge import auth_sessions as auth
+from villaz_knowledge import schema_versions as sv
 from villaz_knowledge import authorization as acl
 from villaz_knowledge import core, knowledge
 from villaz_knowledge.identity_candidate import (
@@ -16,7 +17,11 @@ from villaz_knowledge.identity_candidate import (
 
 
 SCOPE_CANDIDATE_VERSION = 6004
-COMPATIBLE_SCOPE_VERSIONS = (SCOPE_CANDIDATE_VERSION, LIFECYCLE_VERSION)
+COMPATIBLE_SCOPE_VERSIONS = (
+    SCOPE_CANDIDATE_VERSION,
+    LIFECYCLE_VERSION,
+    sv.FINAL_VERSION,
+)
 
 
 class ScopeConflict(ValueError):
@@ -644,14 +649,7 @@ def install_workspace_scope(
 
 
 def _require_scope_schema(db):
-    if (
-        db.execute(
-            "PRAGMA user_version"
-        ).fetchone()[0] not in COMPATIBLE_SCOPE_VERSIONS
-        or db.execute(
-            "PRAGMA application_id"
-        ).fetchone()[0] != CANDIDATE_APPLICATION_ID
-    ):
+    if not sv.supports_scope(sv.read_identity(db)):
         raise RuntimeError(
             "Schema de isolamento incompatível."
         )

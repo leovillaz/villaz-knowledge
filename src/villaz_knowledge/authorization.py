@@ -11,6 +11,7 @@ from enum import StrEnum
 from uuid import uuid4
 
 from villaz_knowledge import auth_sessions as auth
+from villaz_knowledge import schema_versions as sv
 from villaz_knowledge.identity import _operation
 from villaz_knowledge.identity_candidate import (
     CANDIDATE_VERSION,
@@ -351,7 +352,7 @@ class WorkspaceAccess:
 
 
 def _active_workspace_sql(db):
-    if db.execute("PRAGMA user_version").fetchone()[0] < LIFECYCLE_VERSION:
+    if not sv.supports_lifecycle(sv.read_identity(db)):
         return ""
     return "AND NOT EXISTS (SELECT 1 FROM discarded_workspaces x WHERE x.workspace_id=w.id)"
 

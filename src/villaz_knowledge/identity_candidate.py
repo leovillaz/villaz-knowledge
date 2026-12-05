@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from villaz_knowledge import auth as legacy_auth
+from villaz_knowledge import schema_versions as sv
 from villaz_knowledge.database import initialize_database
 from villaz_knowledge.identity import (
     install_identity_schema,
@@ -235,7 +236,7 @@ def candidate_database(
 ):
     """Abre somente fixtures explicitamente identificadas."""
     versions = version if isinstance(version, tuple) else (version,)
-    if not versions or any(v not in (CANDIDATE_VERSION, 6004, LIFECYCLE_VERSION) for v in versions):
+    if not versions or any(v not in (CANDIDATE_VERSION, 6004, LIFECYCLE_VERSION, sv.FINAL_VERSION) for v in versions):
         raise CandidateError("Versão experimental inválida.")
 
     path = Path(path)
@@ -273,14 +274,18 @@ def candidate_database(
 
             or db.execute(
                 "PRAGMA application_id"
-            ).fetchone()[0] != CANDIDATE_APPLICATION_ID
+            ).fetchone()[0] != (
+                sv.FINAL_APPLICATION_ID
+                if current == sv.FINAL_VERSION
+                else CANDIDATE_APPLICATION_ID
+            )
         ):
             raise CandidateError(
-                "Banco não autorizado para CP02."
+                "Identidade de banco não autorizada."
             )
 
         db.execute("PRAGMA foreign_keys=ON")
-        if current == LIFECYCLE_VERSION:
+        if current in sv.LIFECYCLE_VERSIONS:
             db.create_function(
                 "villaz_purge_target", 1,
                 lambda document_id: int(

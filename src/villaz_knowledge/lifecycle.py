@@ -6,6 +6,7 @@ import json
 from uuid import uuid4
 
 from villaz_knowledge import authorization as acl, core, knowledge
+from villaz_knowledge import schema_versions as sv
 from villaz_knowledge.identity_candidate import LIFECYCLE_VERSION, candidate_database
 
 
@@ -61,12 +62,12 @@ def migrate_candidate(path):
 
 
 def require_schema(db):
-    if db.execute("PRAGMA user_version").fetchone()[0] != LIFECYCLE_VERSION:
-        raise acl.ACLConflict("O ciclo de vida requer o candidato DEV 6005.")
+    if not sv.supports_lifecycle(sv.read_identity(db)):
+        raise acl.ACLConflict("Schema sem suporte ao ciclo de vida.")
 
 
 def reject_legacy_mutation(db):
-    if db.execute("PRAGMA user_version").fetchone()[0] == LIFECYCLE_VERSION:
+    if sv.supports_lifecycle(sv.read_identity(db)):
         raise acl.ACLConflict("Use a operação de ciclo de vida com prévia.")
 
 
