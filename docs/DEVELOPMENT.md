@@ -52,3 +52,17 @@ GnuPG é obrigatório para os testes de backup real. Nenhum teste deve utilizar
 acervo, chave GPG, serviço ou timer operacional. O CP05 valida software e
 fixtures; ensaio real controlado, concorrência e homologação de três contas
 continuam no CP06, publicação no CP07.
+
+
+## Homologação automatizada CP06
+
+```bash
+PYTHONPATH=src:tests python -m unittest discover -s tests -p 'test_cp06*.py' -v
+```
+
+As suítes CP06 promovem fixtures 6005 ao schema v6 e reaplicam os contratos
+HTTP de identidade, administração, compartilhamento, conhecimento, busca,
+relacionamentos e segurança. Incluem concorrência com dois clientes e
+conexões SQLite independentes, correlação de auditoria, rehash e retenção
+em cópia. O roteiro legado de Chromium permanece v1; a homologação real v2
+exige perfis independentes e um ambiente descartável, não a instância PRD.

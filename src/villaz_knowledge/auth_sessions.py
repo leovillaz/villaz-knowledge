@@ -22,6 +22,8 @@ from argon2.exceptions import (
     VerifyMismatchError,
 )
 
+from villaz_knowledge.audit_context import correlation_id
+
 from villaz_knowledge.identity import (
     normalize_username,
     validate_password,
@@ -232,7 +234,7 @@ def _audit(db, action, result, actor=None, target=None):
         (
             str(uuid4()), _now(), actor,
             action, target, result,
-            str(uuid4()),
+            correlation_id(),
         ),
     )
 
@@ -435,6 +437,11 @@ def login(
             "Credenciais inválidas."
         )
 
+    replacement = None
+    if PASSWORD_HASHER.check_needs_rehash(original[3]):
+        with _hash_slot():
+            replacement = PASSWORD_HASHER.hash(password)
+
     token = secrets.token_urlsafe(32)
     session_id = str(uuid4())
     now = _now()
@@ -446,6 +453,12 @@ def login(
             raise AuthenticationDenied(
                 "Credenciais inválidas."
             )
+
+        if replacement is not None:
+            _replace_password(db, current[0], replacement,
+                              temporary=bool(current[5]))
+            _audit(db, "CREDENTIAL_REHASHED", "success", actor=current[0])
+            current = _credential(db, username)
 
         db.execute(
             """

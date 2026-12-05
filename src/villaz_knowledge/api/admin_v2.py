@@ -26,8 +26,10 @@ from villaz_knowledge.api.auth_v2 import (
 
 from villaz_knowledge.api.knowledge_v2 import (
     Body,
-    open_scope_database,
 )
+
+
+from villaz_knowledge.management_database import admin_database
 
 
 class ProfileUpdate(Body):
@@ -82,7 +84,7 @@ def register_admin_routes(app, path):
             else bound_read_token(request, transport)
         )
 
-        with open_scope_database(path) as db:
+        with admin_database(path) as db:
             with auth._transaction(db):
                 auth.require_session(
                     db, token, renew=True

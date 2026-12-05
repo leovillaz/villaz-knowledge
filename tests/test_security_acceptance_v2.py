@@ -359,10 +359,13 @@ class SecurityAcceptanceTests(unittest.TestCase):
                 [],
             )
 
+    def prepare_lifecycle(self):
+        lifecycle.migrate_candidate(self.path)
+
     def test_route_inventory_and_default_denial(self):
         """Toda rota de conhecimento registrada entra na matriz."""
 
-        lifecycle.migrate_candidate(self.path)
+        self.prepare_lifecycle()
         version = self.page_version()
 
         workspace = self.workspace

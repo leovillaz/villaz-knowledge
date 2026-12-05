@@ -197,7 +197,10 @@ def create_auth_test_app(
         redirect_slashes=False,
     )
 
+    from villaz_knowledge.api.audit_v2 import AuditRequests
+
     app.add_middleware(HttpProtection)
+    app.add_middleware(AuditRequests, path=path, open_db=open_db)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
@@ -309,12 +312,15 @@ def create_auth_test_app(
         )
 
         with open_db(path) as db:
-            with auth._transaction(db):
+            # Bootstrap and focus checks are passive: only actual knowledge
+            # or account activity renews inactivity, not window focus.
+            db.execute("BEGIN")
+            with db:
                 context = auth.require_session(
                     db,
                     token,
                     allow_restricted=True,
-                    renew=True,
+                    renew=False,
                 )
 
                 user = get_user(

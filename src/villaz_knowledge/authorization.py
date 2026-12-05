@@ -11,6 +11,7 @@ from enum import StrEnum
 from uuid import uuid4
 
 from villaz_knowledge import auth_sessions as auth
+from villaz_knowledge.audit_context import correlation_id
 from villaz_knowledge import schema_versions as sv
 from villaz_knowledge.identity import _operation
 from villaz_knowledge.identity_candidate import (
@@ -492,7 +493,7 @@ def _audit(db, access, action, target_id):
             access.principal_id,
             action,
             target_id,
-            str(uuid4()),
+            correlation_id(),
             access.workspace_id,
         ),
     )

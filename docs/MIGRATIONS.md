@@ -158,3 +158,14 @@ na cópia publicada e não sobrescreve arquivos. Não há importação automáti
 no serviço ativo. A confirmação de isolamento é declaratória, não é lock externo.
 O arquivo pode exigir espaço livre para a cópia, índices e journal; o limite
 individual não representa limite total de RAM exato. Use apenas cópias privadas.
+
+
+### Credencial legada no CP06
+
+O hash Argon2id v19 pode ser importado sem alteração se seus parâmetros
+estiverem dentro do orçamento atual de memória, tempo e paralelismo.
+Hashes inválidos, outros tipos ou parâmetros acima do limite são recusados.
+A autenticação v1 permanece inalterada. No v2, o primeiro login correto
+atualiza um hash compatível que precise de rehash; a alteração é transacional,
+revalida a versão da credencial, revoga sessões anteriores e emite uma nova.
+Não é necessário informar a senha durante a migração.

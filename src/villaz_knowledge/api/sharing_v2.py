@@ -20,8 +20,10 @@ from villaz_knowledge.api.auth_v2 import (
 
 from villaz_knowledge.api.knowledge_v2 import (
     Body,
-    open_scope_database,
 )
+
+
+from villaz_knowledge.management_database import sharing_database
 
 
 PREFIX = "/api/v2/workspaces/{workspace_id}"
@@ -74,7 +76,7 @@ def register_sharing_routes(app, path):
             request, transport
         )
 
-        with open_scope_database(path) as db:
+        with sharing_database(path) as db:
             db.execute("BEGIN")
 
             try:
@@ -90,7 +92,7 @@ def register_sharing_routes(app, path):
             request, transport
         )
 
-        with open_scope_database(path) as db:
+        with sharing_database(path, writable=True) as db:
             # As operações ACL existentes controlam
             # a própria transação BEGIN IMMEDIATE.
             yield db, token

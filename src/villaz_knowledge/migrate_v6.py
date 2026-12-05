@@ -235,7 +235,14 @@ def _read_legacy_admin(path):
                 "Banco de autenticacao incompativel."
             )
 
-        return legacy_auth.administrator_hash(db)
+        from villaz_knowledge.legacy_credential import validate_import_hash
+        row = db.execute("SELECT password_hash FROM administrator WHERE id=1").fetchone()
+        if row is None:
+            raise MigrationError("Credencial legada ausente.")
+        try:
+            return validate_import_hash(row[0])
+        except ValueError:
+            raise MigrationError("Credencial legada incompatível.") from None
 
 
 def _install_identity(
