@@ -488,34 +488,9 @@ def revoke_account_sessions(db, token, principal_id):
     return {"revoked": result.rowcount}
 
 
-def list_audit(db, token, *, limit=50, offset=0):
-    require_administrator(
-        db, token, recent=True
-    )
+def list_audit(db, token, *, limit=50, offset=0, result=None, action=None, q=None, since=None, until=None):
+    from villaz_knowledge.audit_view import list_events
 
+    require_administrator(db, token, recent=True)
     _pagination(limit, offset)
-
-    # O administrador global não recebe acesso
-    # automático aos eventos privados dos workspaces.
-    source = """
-        FROM audit_events
-        WHERE workspace_id IS NULL
-    """
-
-    total = db.execute(
-        "SELECT count(*) " + source
-    ).fetchone()[0]
-
-    rows = _records(db.execute(
-        """
-        SELECT id, occurred_at, actor_id,
-               action, target_id, result,
-               correlation_id
-        """ + source + """
-        ORDER BY occurred_at DESC, id
-        LIMIT ? OFFSET ?
-        """,
-        (limit, offset),
-    ))
-
-    return {"total": total, "items": rows}
+    return list_events(db, limit=limit, offset=offset, result=result, action=action, q=q, since=since, until=until)

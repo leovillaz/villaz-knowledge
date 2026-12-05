@@ -127,3 +127,23 @@
     flex-wrap: wrap;
   }
 }
+
+/* CP06-C: compact audit and contextual identity confirmation */
+.contextual-auth-v2 { width: min(460px, 92vw); max-height: 90vh; overflow: auto; padding: 0; }
+.contextual-auth-v2::backdrop { background: rgba(10, 5, 18, .75); }
+.audit-panel-v2 { display: grid; gap: 14px; }
+.audit-filters-v2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; align-items: end; }
+.audit-filters-v2 label { display: grid; gap: 5px; min-width: 0; }
+.audit-filters-v2 input, .audit-filters-v2 select { width: 100%; min-width: 0; box-sizing: border-box; }
+.audit-filters-v2 .editor-controls, .audit-panel-v2 .editor-controls { flex-wrap: wrap; }
+.audit-scroll-v2 { overflow-x: auto; }
+.audit-table-v2 { width: 100%; border-collapse: collapse; min-width: 620px; font-size: .88rem; text-align: left; }
+.audit-table-v2 th, .audit-table-v2 td { padding: 9px 10px; border-bottom: 1px solid rgba(128,160,180,.18); vertical-align: top; }
+.audit-table-v2 th { color: #c9a1f5; font-weight: 600; }
+.audit-table-v2 tbody tr:nth-child(even) { background: rgba(128,160,180,.035); }
+.audit-table-v2 small { display: block; opacity: .75; margin-top: 3px; }
+.audit-table-v2 details { max-width: 230px; }
+.audit-table-v2 summary { cursor: pointer; }
+.audit-table-v2 dl { font-size: .75rem; overflow-wrap: anywhere; }
+.audit-table-v2 dd { margin: 0 0 6px; }
+.audit-denied-v2 { color: #ff9aab; }

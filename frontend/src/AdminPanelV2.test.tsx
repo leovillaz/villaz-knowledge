@@ -58,6 +58,7 @@ function json(data: unknown, status = 200) {
 function setup(
   session = identity,
   total = 1,
+  expired = false,
 ) {
   const fetch = vi.fn(async (
     url: string,
@@ -111,6 +112,8 @@ function setup(
           action: 'ACCOUNT_CREATED',
           result: 'success',
           correlation_id: 'correlation-a',
+          actor_username: 'admin',
+          target_username: 'member',
         }],
       })
     }
@@ -119,7 +122,12 @@ function setup(
       path === '/api/v2/auth/reauthenticate'
       && options.method === 'POST'
     ) {
+      expired = false
       return json({ status: 'ok' })
+    }
+
+    if (options.method === 'PATCH' && expired) {
+      return json({detail: 'Reautenticação obrigatória.'}, 403)
     }
 
     if (options.method !== 'GET') {
@@ -358,7 +366,11 @@ describe('Administration Panel v2', () => {
       })
     )
 
-    await screen.findByText('ACCOUNT_CREATED')
+    await screen.findByText('Conta criada', {selector: 'strong'})
+    expect(screen.getAllByText('admin', {exact: true}).length).toBeGreaterThan(0)
+    fireEvent.change(screen.getByLabelText('Resultado'), {target: {value: 'denied'}})
+    fireEvent.click(screen.getByRole('button', {name: 'Filtrar'}))
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes('result=denied'))).toBe(true))
 
     expect(fetch.mock.calls.some(([url]) =>
       url.startsWith('/api/v2/admin/audit?')
@@ -369,41 +381,39 @@ describe('Administration Panel v2', () => {
     ).toBeNull()
   })
 
-  it('submits reauthentication without retaining the password field', async () => {
-    const { fetch } = setup()
-
+  it('requests identity only after a challenge and retries the original version once', async () => {
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) { this.open = true },
+      close(this: HTMLDialogElement) { this.open = false },
+    })
+    const { fetch } = setup(identity, 1, true)
     await screen.findByText('Synthetic Member')
-
-    const input = screen.getByLabelText(
-      'Senha administrativa atual',
-    ) as HTMLInputElement
-
-    fireEvent.change(input, {
-      target: { value: temporaryPassword },
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Confirmar identidade',
-      })
-    )
-
-    await waitFor(() => {
-      const call = fetch.mock.calls.find(
-        ([url]) =>
-          url === '/api/v2/auth/reauthenticate'
-      )
-
-      expect(call).toBeDefined()
-
-      expect(JSON.parse(
-        String(call?.[1].body)
-      )).toEqual({
-        password: temporaryPassword,
-      })
-    })
-
+    expect(screen.queryByLabelText('Senha atual')).toBeNull()
+    fireEvent.click(screen.getByRole('button', {name: 'Promover a Administrator'}))
+    const input = await screen.findByLabelText('Senha atual') as HTMLInputElement
+    fireEvent.change(input, {target: {value: temporaryPassword}})
+    fireEvent.click(screen.getByRole('button', {name: 'Confirmar identidade'}))
+    await waitFor(() => expect(fetch.mock.calls.filter(([, options]) => options.method === 'PATCH')).toHaveLength(2))
+    const updates = fetch.mock.calls.filter(([, options]) => options.method === 'PATCH')
+    expect(updates[0][1].body).toBe(updates[1][1].body)
+    expect(JSON.parse(String(updates[1][1].body)).expected_credential_version).toBe(4)
     expect(input.value).toBe('')
+    await waitFor(() => expect(screen.queryByLabelText('Senha atual')).toBeNull())
+  })
+
+  it('does not retry a sensitive operation after contextual cancellation', async () => {
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) { this.open = true },
+      close(this: HTMLDialogElement) { this.open = false },
+    })
+    const { fetch } = setup(identity, 1, true)
+    await screen.findByText('Synthetic Member')
+    fireEvent.click(screen.getByRole('button', {name: 'Promover a Administrator'}))
+    await screen.findByRole('dialog', {name: 'Confirmar identidade'})
+    fireEvent.click(screen.getByRole('button', {name: 'Cancelar'}))
+    await screen.findByText('Operação cancelada.')
+    expect(fetch.mock.calls.filter(([, options]) => options.method === 'PATCH')).toHaveLength(1)
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v2/auth/reauthenticate')).toBe(false)
   })
 
   it('rejects administration with a temporary password', () => {

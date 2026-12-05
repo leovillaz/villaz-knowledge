@@ -12,7 +12,6 @@ import {
   Monitor,
   ClipboardList,
   RefreshCw,
-  LockKeyhole,
   LogOut,
 } from 'lucide-react'
 
@@ -23,6 +22,9 @@ import {
   type Collection,
   V2ApiError,
 } from './apiV2'
+
+import AuditPanelV2 from './AuditPanelV2'
+import { useContextualRequest } from './ContextualReauthentication'
 
 type Account = {
   id: string
@@ -37,16 +39,6 @@ type Account = {
   updated_at: number
 }
 
-type AuditEvent = {
-  id: string
-  occurred_at: number
-  actor_id: string | null
-  action: string
-  target_id: string | null
-  result: string
-  correlation_id: string
-}
-
 type Tab = 'users' | 'sessions' | 'audit'
 
 type Data =
@@ -57,10 +49,6 @@ type Data =
   | {
       kind: 'sessions'
       result: Collection<IdentitySessionItem>
-    }
-  | {
-      kind: 'audit'
-      result: Collection<AuditEvent>
     }
 
 type LoadState = {
@@ -144,6 +132,7 @@ function Administration({
   onBack,
   onLogout,
 }: Props) {
+  const sensitiveRequest = useContextualRequest(client)
   const [tab, setTab] = useState<Tab>('users')
   const [offset, setOffset] = useState(0)
   const [refresh, setRefresh] = useState(0)
@@ -181,6 +170,7 @@ function Administration({
   }, [])
 
   useEffect(() => {
+    if (tab === 'audit') return
     let cancelled = false
 
     const params = new URLSearchParams({
@@ -217,14 +207,7 @@ function Administration({
         }
       }
 
-      return {
-        kind: 'audit',
-        result: validateCollection(
-          await client.request<Collection<AuditEvent>>(
-            path
-          )
-        ),
-      }
+      throw new Error('Aba inválida.')
     }
 
     load().then(value => {
@@ -320,29 +303,6 @@ function Administration({
     }
   }
 
-  function reauthenticate(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
-
-    const form = event.currentTarget
-
-    const password = String(
-      new FormData(form).get('password') ?? ''
-    )
-
-    form.reset()
-
-    void run(
-      () => client.request(
-        '/auth/reauthenticate',
-        'POST',
-        { password },
-      ),
-      'Identidade confirmada. Autorização recente por até cinco minutos.',
-    )
-  }
-
   function createAccount(
     event: FormEvent<HTMLFormElement>,
   ) {
@@ -383,7 +343,7 @@ function Administration({
     }
 
     void run(async () => {
-      await client.request(
+      await sensitiveRequest(
         '/admin/users',
         'POST',
         body,
@@ -409,7 +369,7 @@ function Administration({
     ) return
 
     void run(
-      () => client.request(
+      () => sensitiveRequest(
         `/admin/users/${enc(account.id)}`,
         'PATCH',
         {
@@ -447,7 +407,7 @@ function Administration({
     ) return
 
     void run(
-      () => client.request(
+      () => sensitiveRequest(
         `/admin/users/${enc(account.id)}/reset-password`,
         'POST',
         {
@@ -469,7 +429,7 @@ function Administration({
     ) return
 
     void run(
-      () => client.request(
+      () => sensitiveRequest(
         `/admin/users/${enc(account.id)}/revoke-sessions`,
         'POST',
       ),
@@ -487,7 +447,7 @@ function Administration({
     )) return
 
     void run(async () => {
-      await client.request(
+      await sensitiveRequest(
         `/admin/sessions/${enc(session.id)}`,
         'DELETE',
       )
@@ -541,45 +501,6 @@ function Administration({
 
       <div className="hud-divider"/>
 
-      <section className="hud-panel">
-        <header className="panel-heading">
-          <LockKeyhole size={16}/>
-          Confirmar identidade
-        </header>
-
-        <div className="panel-body">
-          <form
-            className="identity-form-v2"
-            onSubmit={reauthenticate}
-          >
-            <label>
-              Senha administrativa atual
-              <input
-                className="editor-input"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                maxLength={1024}
-                disabled={busy}
-              />
-            </label>
-
-            <button
-              className="hud-button primary"
-              disabled={busy}
-            >
-              Confirmar identidade
-            </button>
-
-            <p className="muted small">
-              Confirme novamente quando uma operação
-              sensível exigir autenticação recente.
-            </p>
-          </form>
-        </div>
-      </section>
-
       <div className="editor-controls admin-tabs-v2">
         <button
           className={`hud-button ${tab === 'users' ? 'primary' : ''}`}
@@ -629,13 +550,13 @@ function Administration({
         </p>
       )}
 
-      {current?.error && (
+      {tab !== 'audit' && current?.error && (
         <p className="error-panel" role="alert">
           {current.error}
         </p>
       )}
 
-      {!current && (
+      {tab !== 'audit' && !current && (
         <p role="status">Carregando registros…</p>
       )}
 
@@ -938,54 +859,9 @@ function Administration({
         </section>
       )}
 
-      {data?.kind === 'audit' && (
-        <section className="hud-panel">
-          <header className="panel-heading">
-            Auditoria administrativa
-          </header>
+      {tab === 'audit' && <AuditPanelV2 client={client} path="/admin/audit" administrative refresh={refresh}/>}
 
-          <div className="panel-body">
-            <p className="muted small">
-              Eventos privados de workspaces
-              não são incluídos nesta listagem.
-            </p>
-
-            {data.result.items.map(event => (
-              <article
-                className="admin-card-v2"
-                key={event.id}
-              >
-                <div className="identity-row-v2">
-                  <div>
-                    <strong>{event.action}</strong>
-
-                    <p className="muted small">
-                      {date(event.occurred_at)}
-                    </p>
-                  </div>
-
-                  <span className={
-                    event.result === 'success'
-                      ? 'success' : 'muted'
-                  }>
-                    {event.result}
-                  </span>
-                </div>
-
-                <details>
-                  <summary>Detalhes do evento</summary>
-
-                  <p>Ator: {event.actor_id ?? '—'}</p>
-                  <p>Alvo: {event.target_id ?? '—'}</p>
-                  <p>Correlação: {event.correlation_id}</p>
-                </details>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data && (
+      {tab !== 'audit' && data && (
         <footer className="editor-controls">
           <span className="muted small">
             {data.result.total === 0

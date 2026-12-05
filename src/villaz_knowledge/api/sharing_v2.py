@@ -320,6 +320,11 @@ def register_sharing_routes(app, path):
         request: Request,
         limit: int = Query(25, ge=1, le=100),
         offset: int = Query(0, ge=0, le=2**63-1),
+        result: Literal["success", "denied"] | None = None,
+        action: str | None = Query(None, max_length=100),
+        q: str | None = Query(None, max_length=200),
+        since: int | None = Query(None, ge=0, le=2**63-1),
+        until: int | None = Query(None, ge=0, le=2**63-1),
         transport=Depends(dev_transport),
     ):
         with read_unit(
@@ -331,25 +336,9 @@ def register_sharing_routes(app, path):
                 acl.Action.READ_WORKSPACE_AUDIT,
             )
 
-            total = db.execute("""
-                SELECT count(*)
-                FROM audit_events
-                WHERE workspace_id=?
-            """, (workspace_id,)).fetchone()[0]
+            from villaz_knowledge.audit_view import list_events
 
-            rows = _records(db.execute("""
-                SELECT id, occurred_at, actor_id,
-                       action, target_id, result,
-                       correlation_id
-                FROM audit_events
-                WHERE workspace_id=?
-                ORDER BY occurred_at DESC, id
-                LIMIT ? OFFSET ?
-            """, (
-                workspace_id, limit, offset,
-            )))
-
-            return {
-                "total": total,
-                "items": rows,
-            }
+            return list_events(
+                db, workspace_id=workspace_id, limit=limit, offset=offset,
+                result=result, action=action, q=q, since=since, until=until,
+            )

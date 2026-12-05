@@ -8,16 +8,16 @@ import {
 import {
   ArrowLeft,
   Users,
-  ShieldCheck,
-  LockKeyhole,
 } from 'lucide-react'
 
 import {
   type IdentityClient,
   type IdentityWorkspace,
-  type Collection,
   V2ApiError,
 } from './apiV2'
+
+import AuditPanelV2 from './AuditPanelV2'
+import { useContextualRequest } from './ContextualReauthentication'
 
 type MemberRole = 'owner' | 'editor' | 'viewer'
 
@@ -36,15 +36,6 @@ type Snapshot = {
   workspace_id: string
   acl_version: number
   items: Member[]
-}
-
-type Audit = {
-  id: string
-  occurred_at: number
-  actor_id: string | null
-  action: string
-  target_id: string | null
-  result: string
 }
 
 const enc = encodeURIComponent
@@ -213,11 +204,7 @@ function MembersPanel({
   const [role, setRole] =
     useState<'editor' | 'viewer'>('viewer')
 
-  const [auditOffset, setAuditOffset] =
-    useState(0)
-
-  const [audit, setAudit] =
-    useState<Collection<Audit> | null>(null)
+  const sensitiveRequest = useContextualRequest(client)
 
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -253,27 +240,6 @@ function MembersPanel({
     }
 
   }, [client, path, workspace.id])
-
-  useEffect(() => {
-    let cancelled = false
-
-    client.request<Collection<Audit>>(
-      `${path}/audit?limit=25&offset=${auditOffset}`
-    ).then(value => {
-      if (!cancelled && client.active) {
-        setAudit(value)
-      }
-    }).catch(error => {
-      if (!cancelled && client.active) {
-        setError(message(error))
-      }
-    })
-
-    return () => {
-      cancelled = true
-    }
-
-  }, [client, path, auditOffset])
 
   async function run(
     operation: () => Promise<unknown>,
@@ -326,29 +292,6 @@ function MembersPanel({
     }
   }
 
-  function reauthenticate(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
-
-    const form = event.currentTarget
-
-    const password = String(
-      new FormData(form).get('password') ?? ''
-    )
-
-    form.reset()
-
-    void run(
-      () => client.request(
-        '/auth/reauthenticate',
-        'POST',
-        { password },
-      ),
-      'Identidade confirmada por até cinco minutos.',
-    )
-  }
-
   function lookup(
     event: FormEvent<HTMLFormElement>,
   ) {
@@ -362,7 +305,7 @@ function MembersPanel({
     setCandidate(null)
 
     void run(async () => {
-      const result = await client.request<Candidate>(
+      const result = await sensitiveRequest<Candidate>(
         `${path}/member-lookup?`
           + new URLSearchParams({ username })
       )
@@ -385,7 +328,7 @@ function MembersPanel({
     )) return
 
     void run(
-      () => client.request(
+      () => sensitiveRequest(
         `${path}/members/${enc(principal.principal_id)}`,
         'PUT',
         {
@@ -407,7 +350,7 @@ function MembersPanel({
     )) return
 
     void run(
-      () => client.request(
+      () => sensitiveRequest(
         `${path}/members/${enc(member.principal_id)}`,
         'DELETE',
         {
@@ -434,7 +377,7 @@ function MembersPanel({
     if (confirmation !== member.username) return
 
     void run(
-      () => client.request(
+      () => sensitiveRequest(
         `${path}/ownership`,
         'POST',
         {
@@ -456,40 +399,6 @@ function MembersPanel({
 
   return (
     <>
-      <section className="hud-panel">
-        <header className="panel-heading">
-          <LockKeyhole size={16}/>
-          Confirmar identidade
-        </header>
-
-        <div className="panel-body">
-          <form
-            className="identity-form-v2"
-            onSubmit={reauthenticate}
-          >
-            <label>
-              Senha atual
-              <input
-                name="password"
-                type="password"
-                className="editor-input"
-                autoComplete="current-password"
-                maxLength={1024}
-                required
-                disabled={busy}
-              />
-            </label>
-
-            <button
-              className="hud-button primary"
-              disabled={busy}
-            >
-              Confirmar identidade
-            </button>
-          </form>
-        </div>
-      </section>
-
       {error && (
         <p role="alert" className="error-panel">
           {error}
@@ -652,68 +561,7 @@ function MembersPanel({
         </div>
       </section>
 
-      <section className="hud-panel">
-        <header className="panel-heading">
-          <ShieldCheck size={16}/>
-          Auditoria do workspace
-        </header>
-
-        <div className="panel-body">
-          {audit?.items.map(event => (
-            <article
-              className="admin-card-v2"
-              key={event.id}
-            >
-              <strong>{event.action}</strong>
-
-              <span className="muted small">
-                {new Date(event.occurred_at * 1000)
-                  .toLocaleString('pt-BR')}
-                {' · '}{event.result}
-              </span>
-
-              <details>
-                <summary>Detalhes</summary>
-                <p>Ator: {event.actor_id ?? '—'}</p>
-                <p>Alvo: {event.target_id ?? '—'}</p>
-              </details>
-            </article>
-          ))}
-
-          {audit?.total === 0 && (
-            <p>Nenhum evento registrado.</p>
-          )}
-
-          <div className="editor-controls">
-            <button
-              className="hud-button"
-              disabled={busy || auditOffset === 0}
-              onClick={() => {
-                setAudit(null)
-                setAuditOffset(old =>
-                  Math.max(0, old - 25)
-                )
-              }}
-            >
-              Anterior
-            </button>
-
-            <button
-              className="hud-button"
-              disabled={
-                busy || !audit
-                || auditOffset + 25 >= audit.total
-              }
-              onClick={() => {
-                setAudit(null)
-                setAuditOffset(old => old + 25)
-              }}
-            >
-              Próxima
-            </button>
-          </div>
-        </div>
-      </section>
+      <AuditPanelV2 client={client} path={`${path}/audit`}/>
     </>
   )
 }

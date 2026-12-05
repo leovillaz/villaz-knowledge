@@ -229,11 +229,17 @@ def register_admin_routes(app, path):
         request: Request,
         limit: int = Query(50, ge=1, le=100),
         offset: int = Query(0, ge=0, le=2**63-1),
+        result: Literal["success", "denied"] | None = None,
+        action: str | None = Query(None, max_length=100),
+        q: str | None = Query(None, max_length=200),
+        since: int | None = Query(None, ge=0, le=2**63-1),
+        until: int | None = Query(None, ge=0, le=2**63-1),
         transport=Depends(dev_transport),
     ):
         with unit(request, transport) as (db, token):
             return accounts.list_audit(
-                db, token, limit=limit, offset=offset
+                db, token, limit=limit, offset=offset,
+                result=result, action=action, q=q, since=since, until=until
             )
 
     @app.get("/api/v2/me/profile")

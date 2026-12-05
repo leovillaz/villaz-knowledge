@@ -60,6 +60,7 @@ function json(value: unknown) {
 
 function setup(
   spaces: IdentityWorkspace[] = [workspace],
+  expired = false,
 ) {
   const fetch = vi.fn(async (
     url: string,
@@ -85,7 +86,12 @@ function setup(
       return json({ total: 0, items: [] })
     }
 
+    if (path === '/api/v2/auth/reauthenticate') {
+      expired = false
+      return json({ status: 'ok' })
+    }
     if (path.endsWith('/member-lookup')) {
+      if (expired) return new Response(JSON.stringify({detail:'Reautenticação obrigatória.'}), {status:403})
       return json({
         principal_id: 'new-a',
         username: 'newuser',
@@ -180,6 +186,23 @@ describe('Workspace sharing v2', () => {
         expected_acl_version: 4,
       })
     })
+  })
+
+  it('confirms identity contextually before member lookup', async () => {
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) { this.open = true },
+      close(this: HTMLDialogElement) { this.open = false },
+    })
+    const { fetch } = setup([workspace], true)
+    await screen.findByText('Member A')
+    expect(screen.queryByLabelText('Senha atual')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Username para compartilhar'), {target: {value:'newuser'}})
+    fireEvent.click(screen.getByRole('button', {name:'Localizar usuário'}))
+    fireEvent.change(await screen.findByLabelText('Senha atual'), {target: {value:'synthetic-password'}})
+    fireEvent.click(screen.getByRole('button', {name:'Confirmar identidade'}))
+    await screen.findByText('New User')
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/member-lookup?'))).toHaveLength(2)
+    expect(screen.queryByLabelText('Senha atual')).toBeNull()
   })
 
   it('does not remove access if confirmation is refused', async () => {

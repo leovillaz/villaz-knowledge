@@ -72,3 +72,24 @@ revisões e gerações rejeitam operações concorrentes obsoletas.
   incluindo disputa de gravação simultânea. Aceite Chromium em perfis
   separados, ensaio com cópia controlada do acervo e recuperação com a chave
   operacional continuam separados; não autorizam publicação automática.
+
+### CP06-C — Apresentação da auditoria
+
+As rotas existentes `/api/v2/admin/audit` e `/api/v2/workspaces/{workspace_id}/audit`
+continuam sujeitas às mesmas autorizações. A primeira exige administrador e
+reautenticação recente; a segunda exige proprietário do workspace. Os filtros
+opcionais `q` (nome de usuário, nome de exibição ou código), `action`, `result`,
+`since` (Unix inclusivo) e `until` (Unix exclusivo) são parametrizados e aplicados
+antes da paginação e da contagem. `counts` contém os totais por resultado dentro
+dos filtros aplicados. Nenhum conteúdo de páginas ou conversas é consultado.
+Os nomes são os atuais do cadastro, não uma fotografia histórica. Alvos são
+resolvidos apenas em eventos de identidade conhecidos e bem-sucedidos; negativas
+não resolvem nem retornam o identificador do alvo. Não inferimos papéis anteriores
+a partir do estado atual. Identificadores técnicos autorizados ficam em detalhes.
+
+Na interface, operações sensíveis solicitam reautenticação somente quando a API
+retorna o desafio HTTP 403 específico. Uma confirmação bem-sucedida permite
+repetir uma única vez a mesma requisição com as mesmas precondições. Conflitos,
+negativas comuns, troca de identidade e cancelamento não repetem mutações.
+A consulta administrativa de auditoria oferece confirmação contextual explícita
+quando necessário. Não há alterações nas regras de retenção nem nos registros.

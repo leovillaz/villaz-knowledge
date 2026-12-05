@@ -48,7 +48,7 @@ ADMIN_UPDATE = {
     "sessions": {"idle_expires", "revoked_at"},
 }
 ACL_TRIGGERS = {"membership_acl_insert", "membership_acl_update", "membership_acl_delete", "ownership_acl_update"}
-FUNCTIONS = {"count", "max", "min", "unixepoch", "typeof", "length", "trim", "coalesce", "lower"}
+FUNCTIONS = {"count", "max", "min", "unixepoch", "typeof", "length", "trim", "coalesce", "lower", "like"}
 
 
 def _authorizer(db, profile, writable):
