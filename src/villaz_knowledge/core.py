@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from uuid import uuid4
 
-from villaz_knowledge import knowledge
+from villaz_knowledge import knowledge, schema_versions as sv
 
 
 @contextmanager
@@ -281,7 +281,13 @@ def link_conversation(db, page, conversation):
             raise ValueError('Página na lixeira.')
         if db.execute('SELECT 1 FROM conversations WHERE id=?', (conversation,)).fetchone() is None:
             raise LookupError('Conversa não encontrada.')
-        db.execute('INSERT INTO page_conversations VALUES (?, ?, ?)', (page, conversation, knowledge._now()))
+        if db.execute("PRAGMA user_version").fetchone()[0] == sv.FINAL_VERSION:
+            db.execute("""INSERT INTO page_conversations
+                (page_id, conversation_id, created_at, workspace_id)
+                VALUES (?, ?, ?, (SELECT workspace_id FROM pages WHERE document_id=?))""",
+                (page, conversation, knowledge._now(), page))
+        else:
+            db.execute('INSERT INTO page_conversations VALUES (?, ?, ?)', (page, conversation, knowledge._now()))
 
 
 def unlink_conversation(db, page, conversation):

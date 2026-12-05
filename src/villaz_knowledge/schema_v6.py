@@ -24,7 +24,8 @@ DDL = {
                 CHECK(status IN ('active', 'archived')),
             workspace_id TEXT NOT NULL
                 REFERENCES workspaces(id)
-                ON DELETE RESTRICT
+                ON DELETE RESTRICT,
+            UNIQUE(workspace_id, id)
         )
     """,
 
@@ -42,7 +43,34 @@ DDL = {
             source TEXT NOT NULL
                 CHECK(length(trim(source)) > 0),
             external_id TEXT NOT NULL
-                CHECK(length(trim(external_id)) > 0)
+                CHECK(length(trim(external_id)) > 0),
+            UNIQUE(workspace_id, id)
+        )
+    """,
+    "page_conversations": """
+        CREATE TABLE page_conversations_v6_new (
+            page_id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            PRIMARY KEY(page_id, conversation_id),
+            FOREIGN KEY(workspace_id, page_id)
+                REFERENCES pages(workspace_id, document_id) ON DELETE RESTRICT,
+            FOREIGN KEY(workspace_id, conversation_id)
+                REFERENCES conversations(workspace_id, id) ON DELETE RESTRICT
+        )
+    """,
+    "conversation_projects": """
+        CREATE TABLE conversation_projects_v6_new (
+            project_id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            PRIMARY KEY(project_id, conversation_id),
+            FOREIGN KEY(workspace_id, project_id)
+                REFERENCES projects(workspace_id, id) ON DELETE CASCADE,
+            FOREIGN KEY(workspace_id, conversation_id)
+                REFERENCES conversations(workspace_id, id) ON DELETE CASCADE
         )
     """,
 }
@@ -60,6 +88,8 @@ COLUMNS = {
         "current_node_id", "raw_json",
         "workspace_id", "source", "external_id",
     ),
+    "page_conversations": ("page_id", "conversation_id", "created_at"),
+    "conversation_projects": ("project_id", "conversation_id", "created_at"),
 }
 
 
@@ -99,10 +129,17 @@ def _rebuild(db, table):
         quote(column) for column in columns
     )
 
-    db.execute(
-        f"INSERT INTO {quote(new_table)} ({fields}) "
-        f"SELECT {fields} FROM {quote(table)}"
-    )
+    if table in {"page_conversations", "conversation_projects"}:
+        db.execute(
+            f"INSERT INTO {quote(new_table)} ({fields}, workspace_id) "
+            f"SELECT {fields}, (SELECT workspace_id FROM conversations "
+            f"WHERE id={quote(table)}.conversation_id) FROM {quote(table)}"
+        )
+    else:
+        db.execute(
+            f"INSERT INTO {quote(new_table)} ({fields}) "
+            f"SELECT {fields} FROM {quote(table)}"
+        )
 
     old_count = db.execute(
         f"SELECT count(*) FROM {quote(table)}"

@@ -19,6 +19,20 @@ DEV_ROOT = Path(
 ).resolve()
 
 
+def dev_root():
+    """Explicit absolute DEV directory; legacy default remains compatible."""
+    configured = os.environ.get("VILLAZ_DEV_ROOT")
+    if configured is None:
+        return DEV_ROOT
+    root = Path(configured)
+    if not root.is_absolute() or root.is_symlink():
+        raise HTTPException(403, "Diretório DEV inválido.")
+    root = root.resolve(strict=True)
+    if not root.is_dir() or root == Path(root.anchor):
+        raise HTTPException(403, "Diretório DEV inválido.")
+    return root
+
+
 def require_management_environment():
     environment = os.environ.get("VILLAZ_ENV", "")
     if environment not in {"dev", "prd"}:
@@ -79,12 +93,18 @@ def writable_database(*, snapshot=False):
     try:
         path = Path(os.environ["VILLAZ_DATABASE"]).resolve(strict=True)
 
+        root = dev_root()
         if environment == "dev":
-            if not path.is_relative_to(DEV_ROOT):
+            authorized_prd = os.environ.get("VILLAZ_PRD_DATABASE")
+            if authorized_prd:
+                prd = Path(authorized_prd).resolve()
+                if path == prd or (prd.exists() and path.samefile(prd)):
+                    raise HTTPException(403, "Banco PRD não autorizado em DEV.")
+            if not path.is_relative_to(root):
                 raise HTTPException(403, "Banco fora do ambiente DEV.")
         else:
             authorized = Path(os.environ.get("VILLAZ_PRD_DATABASE", ""))
-            if (not authorized.is_absolute() or path.is_relative_to(DEV_ROOT)
+            if (not authorized.is_absolute() or path.is_relative_to(root)
                     or path != authorized.resolve(strict=True)):
                 raise HTTPException(403, "Banco não autorizado para a API em PRD.")
 

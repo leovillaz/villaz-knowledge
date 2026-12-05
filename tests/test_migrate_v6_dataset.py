@@ -242,9 +242,11 @@ class RepresentativeMigrationTests(unittest.TestCase):
 
             for table, records in before.items():
                 with self.subTest(table=table):
+                    fields = {"page_conversations": "page_id, conversation_id, created_at",
+                              "conversation_projects": "project_id, conversation_id, created_at"}.get(table, "*")
                     self.assertEqual(
                         db.execute(
-                            f"SELECT * FROM {table} "
+                            f"SELECT {fields} FROM {table} "
                             "ORDER BY 1, 2"
                         ).fetchall(),
                         records,

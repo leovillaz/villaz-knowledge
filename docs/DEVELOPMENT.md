@@ -34,3 +34,21 @@ python3.12 -m venv /tmp/villaz-browser
 ```
 
 O roteiro inicia Vite e Uvicorn em portas livres de loopback e cria os SQLite de conhecimento e autenticação em diretórios temporários. Os cenários `baseline` e `guard` usam a API do commit `12d765f`; o primeiro usa também o frontend `b8c1eb0`. O cenário `fixed` usa o checkout atual. Passe o nome do cenário para executá-lo isoladamente. O teste verifica o fluxo HTTP de loopback; a homologação HTTPS permanece uma etapa operacional.
+
+
+## Aceite técnico CP05
+
+Na venv Python 3.12 da release e com as dependências dos arquivos lock instaladas:
+
+```bash
+PYTHONPATH=src:tests python -m unittest discover -s tests -v
+cd frontend
+npm test
+npm run build
+```
+
+Use dependências do lock e `npm ci` em uma cópia de build quando necessário.
+GnuPG é obrigatório para os testes de backup real. Nenhum teste deve utilizar
+acervo, chave GPG, serviço ou timer operacional. O CP05 valida software e
+fixtures; ensaio real controlado, concorrência e homologação de três contas
+continuam no CP06, publicação no CP07.

@@ -1,6 +1,6 @@
 # Configuração
 
-`VILLAZ_DATABASE` aponta para um banco SQLite v4 existente; a aplicação não cria nem migra o banco. O processo precisa ler e gravar no diretório para projetos, documentos, associações e arquivos auxiliares SQLite. Proteja o banco, seus WAL/SHM e o diretório com permissões restritas. A pesquisa de conversas usa conexão somente leitura; o módulo de conhecimento realiza escritas previstas.
+`VILLAZ_DATABASE` aponta para um banco SQLite v5 existente; a aplicação não cria nem migra o banco. O processo precisa ler e gravar no diretório para projetos, documentos, associações e arquivos auxiliares SQLite. Proteja o banco, seus WAL/SHM e o diretório com permissões restritas. A pesquisa de conversas usa conexão somente leitura; o módulo de conhecimento realiza escritas previstas.
 
 A configuração Streamlit do projeto limita a escuta a `127.0.0.1`. Escolha a porta com `--server.port` e ajuste serviço e proxy de forma consistente. Para execução contínua, adapte o [modelo systemd](../deploy/villaz-knowledge.service.example) e siga [Operação](OPERATION.md).
 
@@ -17,6 +17,17 @@ O backup automatizado tem uma montagem configurável por `--mount`, mas ainda ex
 - `VILLAZ_AUTH_ALLOW_HTTP=1` habilita uma origem HTTP de loopback somente com `VILLAZ_ENV=dev`. Vincule o Uvicorn ao loopback e use `--no-proxy-headers` para esse fluxo. A API em HTTP rejeita cabeçalhos que informam a origem via proxy. Consulte o exemplo em [Instalação](INSTALLATION.md).
 - Para HTTPS, defina `VILLAZ_AUTH_ORIGIN=https://SEU-HOST` com o host real em minúsculas e deixe `VILLAZ_AUTH_ALLOW_HTTP` ausente ou em `0`. Quando um proxy termina o TLS, encaminhe o esquema e limite a confiança do Uvicorn ao endereço desse proxy com `--proxy-headers --forwarded-allow-ips ENDEREÇO_DO_PROXY`. O proxy deve substituir os cabeçalhos de encaminhamento enviados pelo cliente. Limite o acesso direto à API e use uma lista explícita de endereços confiáveis. Hospede o frontend e a API na mesma origem.
 - `VILLAZ_AUTH_IDLE_SECONDS` aceita um inteiro de `0` a `2592000`, em segundos. O padrão `0` desativa a expiração por inatividade. Use, por exemplo, `1800` para 30 minutos. Novas sessões e seus cookies têm prazo absoluto de 30 dias, contado desde o login. Sessões existentes conservam a expiração absoluta já gravada. Depois de alterar a configuração, faça logout e login para iniciar uma sessão com a nova política.
-- Em DEV, as operações de gerenciamento continuam restritas ao diretório DEV. Em PRD, defina `VILLAZ_PRD_DATABASE` como o caminho absoluto do arquivo SQLite v4 autorizado. Ele deve coincidir com o caminho resolvido de `VILLAZ_DATABASE` e ficar fora do diretório DEV. Sem essa configuração, as rotas de gerenciamento e acervo ficam indisponíveis em PRD. Essas rotas continuam restritas em STG. Sessão autenticada, origem HTTPS e proteção CSRF continuam obrigatórias para gravar.
+- Em DEV, as operações de gerenciamento continuam restritas ao diretório DEV. Em PRD, defina `VILLAZ_PRD_DATABASE` como o caminho absoluto do arquivo SQLite v5 autorizado. Ele deve coincidir com o caminho resolvido de `VILLAZ_DATABASE` e ficar fora do diretório DEV. Sem essa configuração, as rotas de gerenciamento e acervo ficam indisponíveis em PRD. Essas rotas continuam restritas em STG. Sessão autenticada, origem HTTPS e proteção CSRF continuam obrigatórias para gravar.
 
 Inicie o Uvicorn com `--no-access-log` para manter termos de busca fora dos logs de acesso. Se houver proxy, use o mesmo cuidado nos logs dele e omita parâmetros de consulta, cookies e cabeçalhos de autenticação.
+
+
+## CP05 — ambiente DEV e schema v6
+
+`VILLAZ_DEV_ROOT` permite configurar o diretório absoluto existente de DEV
+para a API v1. Se omitido, mantém `/mnt/DADOS/villaz-knowledge-environments/dev`.
+Não use a raiz do sistema, links simbólicos ou caminhos relativos. Em DEV,
+o banco indicado por `VILLAZ_PRD_DATABASE` é recusado mesmo dentro da raiz DEV.
+O valor é configuração de confiança do serviço, não parâmetro de usuário.
+A API v2 continua exclusiva de DEV, com banco explícito na factory; aceita
+6004/6005 e v6 conforme as capacidades. Não altere serviços PRD neste checkpoint.

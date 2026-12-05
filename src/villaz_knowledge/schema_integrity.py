@@ -117,8 +117,32 @@ CHECKS = {
 }
 
 
+def validate_final_constraints(db):
+    """Confirma que o v6 contém as FKs compostas, além das guardas."""
+    for table, left, parent, key in (
+        ("page_conversations", "page_id", "pages", "document_id"),
+        ("conversation_projects", "project_id", "projects", "id"),
+    ):
+        cols = {r[1]: r[3] for r in db.execute(f"PRAGMA table_info({table})")}
+        if cols.get("workspace_id") != 1:
+            raise SchemaIntegrityError("missing_final_scope_column:" + table)
+        groups = {}
+        for row in db.execute(f"PRAGMA foreign_key_list({table})"):
+            groups.setdefault(row[0], set()).add((row[2], row[3], row[4]))
+        expected = (
+            {(parent, "workspace_id", "workspace_id"), (parent, left, key)},
+            {("conversations", "workspace_id", "workspace_id"),
+             ("conversations", "conversation_id", "id")},
+        )
+        if any(group not in groups.values() for group in expected):
+            raise SchemaIntegrityError("missing_final_composite_fk:" + table)
+
+
 def validate_relations(db):
     """Verifica invariantes sem incluir dados privados no erro."""
+
+    if sv.read_identity(db).version == sv.FINAL_VERSION:
+        validate_final_constraints(db)
 
     for name, query in CHECKS.items():
         if db.execute(query).fetchone() is not None:

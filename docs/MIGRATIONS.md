@@ -1,6 +1,6 @@
 # Migrações SQLite
 
-O esquema atual é a versão 4. Bancos novos são criados diretamente nessa versão por `initialize_database`. A abertura da aplicação não migra bancos: versões incompatíveis são recusadas.
+O esquema legado operacional é a versão 5. Bancos novos legados são criados diretamente nessa versão por `initialize_database`. A abertura da aplicação não migra bancos: versões incompatíveis são recusadas.
 
 ## v2 → v3
 
@@ -117,4 +117,44 @@ privado ou caminhos no relatório. Um erro de persistência após a
 publicação pode exigir inspeção do destino isolado antes de nova tentativa.
 
 A migração não substitui as futuras verificações de backup/restore,
-FKs compostas adicionais, homologação real em cópia e cutover.
+homologação real em cópia e cutover.
+
+
+### CP05-E/F — constraints do v6 final
+
+`page_conversations` e `conversation_projects` agora incluem `workspace_id`
+obrigatório e duas FKs compostas por associação. `projects` e `conversations`
+possuem chaves únicas `(workspace_id, id)`. A promoção 6005 → v6 conserva
+as colunas legadas, índices explícitos e triggers, atribui o escopo das
+associações e valida as FKs antes do commit. Documentos e revisões mantêm
+as guardas de projeto/escopo existentes. As fixtures v6 preliminares do CP05-A/B/C/D
+sem essas constraints devem ser recriadas a partir de uma cópia 6005 ou v5;
+não se autoriza atualização in-place desses protótipos. A validação privilegiada
+de integridade rejeita estrutura v6 sem as FKs esperadas.
+
+### Importação offline de JSON grande (v6)
+
+A CLI recebe uma cópia v6 e um JSON independente no mesmo diretório privado
+(0700, arquivos 0600), e publica um **novo banco**, sem alterar a origem.
+O operador deve assegurar que as cópias estão offline. Exemplo:
+
+```bash
+python -m villaz_knowledge.import_v6_cli \
+  --directory /caminho/privado/ensaio-v6 \
+  --source knowledge-v6.sqlite3 \
+  --json conversations.json \
+  --destination imported-v6.sqlite3 \
+  --username legacy-admin \
+  --workspace-id ID_DO_WORKSPACE \
+  --confirm-isolated-offline
+```
+
+A senha é solicitada sem eco; não há senha em argumentos. O leitor incremental
+processa um objeto JSON por vez, com limite de 16 Mi caracteres por objeto e
+10.000 nós por conversa. Não depende de biblioteca nova. A rotina utiliza
+RBAC e a conexão de conteúdo, preserva deduplicação por workspace, recusa
+conflitos e conteúdo inválido, valida FTS5 e integridade, revoga todas as sessões
+na cópia publicada e não sobrescreve arquivos. Não há importação automática
+no serviço ativo. A confirmação de isolamento é declaratória, não é lock externo.
+O arquivo pode exigir espaço livre para a cópia, índices e journal; o limite
+individual não representa limite total de RAM exato. Use apenas cópias privadas.

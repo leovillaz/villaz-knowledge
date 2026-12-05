@@ -153,9 +153,11 @@ class FinalSchemaTests(unittest.TestCase):
             schema_v6.promote_candidate(db)
 
             for table in tables:
+                fields = ("project_id, conversation_id, created_at"
+                          if table == "conversation_projects" else "*")
                 self.assertEqual(
                     db.execute(
-                        f"SELECT * FROM {table}"
+                        f"SELECT {fields} FROM {table}"
                     ).fetchall(),
                     before[table],
                 )
