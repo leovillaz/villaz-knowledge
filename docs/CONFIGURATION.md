@@ -29,5 +29,9 @@ para a API v1. Se omitido, mantém `/mnt/DADOS/villaz-knowledge-environments/dev
 Não use a raiz do sistema, links simbólicos ou caminhos relativos. Em DEV,
 o banco indicado por `VILLAZ_PRD_DATABASE` é recusado mesmo dentro da raiz DEV.
 O valor é configuração de confiança do serviço, não parâmetro de usuário.
-A API v2 continua exclusiva de DEV, com banco explícito na factory; aceita
-6004/6005 e v6 conforme as capacidades. Não altere serviços PRD neste checkpoint.
+As factories de homologação da API v2 permanecem exclusivas de DEV e
+aceitam 6004/6005 e v6 conforme as capacidades. A factory específica Web v6
+exige opt-in `VILLAZ_API_V2_PRD=1`, `VILLAZ_ENV=prd`, HTTPS, caminho canônico
+privado autorizado e identidade definitiva v6. Não monta conteúdo v1.
+Consulte [Release Web v6](RELEASE_WEB_V6.md). Configuração legada acima
+permanece vigente até cutover autorizado; não alterar serviços durante CP07-A.

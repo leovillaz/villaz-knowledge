@@ -41,6 +41,9 @@ from villaz_knowledge.identity_candidate import (
 from villaz_knowledge.schema_integrity import (
     validate_integrity,
 )
+from villaz_knowledge.search_integrity import (
+    validate_search_projection, SearchProjectionError,
+)
 
 
 class MigrationError(RuntimeError):
@@ -411,6 +414,13 @@ def migrate_copy(
                     "Inventario legado divergente: "
                     + ", ".join(changed)
                 )
+
+            # Derived indexes must agree with their logical source, even
+            # when the FTS5 structures themselves are internally consistent.
+            try:
+                validate_search_projection(db)
+            except SearchProjectionError:
+                raise MigrationError("Projecao FTS incompleta ou divergente.") from None
 
             if db.execute(
                 "SELECT count(*) FROM sessions"

@@ -31,6 +31,7 @@ from villaz_knowledge import (
 from villaz_knowledge.identity_candidate import (
     candidate_database,
 )
+from villaz_knowledge.schema_versions import FINAL_VERSION
 
 from villaz_knowledge.api.auth_v2 import (
     create_auth_test_app,
@@ -227,10 +228,12 @@ def _authorized_project(
     )
 
 
-def create_knowledge_test_app(path):
+def create_knowledge_test_app(path, *, production=False):
     app = create_auth_test_app(
         path,
-        open_db=open_scope_database,
+        open_db=(partial(candidate_database, version=FINAL_VERSION)
+                 if production else open_scope_database),
+        production=production,
     )
 
     def record_denial(token):

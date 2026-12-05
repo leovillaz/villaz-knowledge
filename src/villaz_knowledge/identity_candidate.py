@@ -241,6 +241,13 @@ def candidate_database(
 
     path = Path(path)
 
+    if os.environ.get("VILLAZ_API_V2_PRD") == "1":
+        from villaz_knowledge.production_config import configured_database
+        configured_database(path)
+        if sv.FINAL_VERSION not in versions:
+            raise CandidateError("Schema definitivo obrigatório em PRD.")
+        versions = (sv.FINAL_VERSION,)
+
     if path.is_symlink():
         raise CandidateError("Link não permitido.")
 

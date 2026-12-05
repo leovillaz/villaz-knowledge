@@ -11,13 +11,15 @@ from starlette.datastructures import MutableHeaders
 from villaz_knowledge import auth_sessions as auth
 from villaz_knowledge.audit_context import request_correlation
 from villaz_knowledge.api.auth import require_transport
+from villaz_knowledge.production_config import configured_database
 
 
 class AuditRequests:
-    def __init__(self, app, *, path, open_db):
+    def __init__(self, app, *, path, open_db, allow_prd=False):
         self.app = app
         self.path = path
         self.open_db = open_db
+        self.allow_prd = allow_prd
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not scope["path"].startswith("/api/v2/"):
@@ -42,12 +44,14 @@ class AuditRequests:
             request_correlation.reset(reset)
 
     def _record(self, scope, identifier):
-        # Do not access the database for invalid transport or PRD requests.
+        # Do not access the database for invalid or mismatched transport.
         try:
             transport = require_transport(Request(scope))
-            if transport.environment != "dev":
+            if transport.environment != ("prd" if self.allow_prd else "dev"):
                 return
-        except HTTPException:
+            if self.allow_prd:
+                configured_database(self.path)
+        except (HTTPException, RuntimeError, OSError):
             return
         try:
             with self.open_db(self.path) as db, auth._transaction(db):

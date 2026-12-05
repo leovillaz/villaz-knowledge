@@ -184,13 +184,13 @@ def clear_cookie(response, transport):
 
 
 def create_auth_test_app(
-    path, *, open_db=candidate_database,
+    path, *, open_db=candidate_database, production=False,
 ):
     with open_db(path):
         pass
 
     app = FastAPI(
-        title="VillaZ Identity — CP02",
+        title="VillaZ Knowledge API v2" if production else "VillaZ Identity — CP02",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -200,7 +200,8 @@ def create_auth_test_app(
     from villaz_knowledge.api.audit_v2 import AuditRequests
 
     app.add_middleware(HttpProtection)
-    app.add_middleware(AuditRequests, path=path, open_db=open_db)
+    app.add_middleware(AuditRequests, path=path, open_db=open_db,
+                       allow_prd=production)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
