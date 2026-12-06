@@ -1,3 +1,5 @@
+import { KnowledgeScope } from './KnowledgeContext'
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity, BookOpen, ChevronDown, ChevronRight,
@@ -7,18 +9,18 @@ import {
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import Editor from './Editor'
+import Editor, { type DraftState } from './Editor'
 import CreateDialog from './CreateDialog'
 import ManageDialog, { type Tab } from './ManageDialog'
 import ContextMenu from './ContextMenu'
 import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
+import { WorkspaceTrashDialog } from './ContentLifecycle'
 import Library from './Library'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
 import { FolderKanban } from 'lucide-react'
 import { Plus } from 'lucide-react'
 
 import {
-  api,
   ApiError,
   type Session,
   type Workspace,
@@ -169,13 +171,19 @@ function loadError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.status === 403 ? error.message : fallback
 }
 
-export default function App({ session, onLogout, loggingOut, logoutError }: {
+export default function App({
+  session, onLogout, loggingOut, logoutError,
+  identityName, onAccount,
+}: {
   session: Session | null
   onLogout: () => void
   loggingOut: boolean
   logoutError: string
+  identityName?: string
+  onAccount?: () => void
 }) {
   const active = session !== null
+  const { api, request, v2 } = useKnowledgeApi()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspace, setWorkspace] = useState('')
   const [pages, setPages] = useState<PageNode[]>([])
@@ -201,6 +209,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [sidebar, setSidebar] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<DraftState>({ dirty: false, saving: false })
   const [view, setView] =
     useState<'pages' | 'projects' | 'conversations'>('pages')
   const [conversationToOpen, setConversationToOpen] = useState('')
@@ -209,6 +218,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [workspaceAction, setWorkspaceAction] = useState<{
     target: Workspace; operation: WorkspaceOperation
   } | null>(null)
+  const [showWorkspaceTrash, setShowWorkspaceTrash] = useState(false)
   const [creating, setCreating] = useState<{
     kind: 'workspace' | 'page'; root?: boolean; child?: boolean
   } | null>(null)
@@ -225,6 +235,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const [tagMatches, setTagMatches] = useState<{ key: string; ids: Set<string> }>()
   const [filterError, setFilterError] = useState('')
   const pageBusy = editing || restoring
+  const navigationBusy = restoring || (v2 ? draft.saving : editing)
   const menuButton = useRef<HTMLButtonElement>(null)
   const filterKey = JSON.stringify([workspace, tagIds, tagRefresh])
 
@@ -254,6 +265,17 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     setPages([])
     setSelected('')
     setPage(null)
+    if (v2) {
+      setTags([])
+      setRelations({ references: [], backlinks: [] })
+      setRevisions([])
+      setSources([])
+      setRevision(null)
+      previewBaseline.current = null
+      setConversationToOpen('')
+      setEditing(false)
+      setManaging(null)
+    }
     setError('')
     setLoading(Boolean(workspace))
     setResults([])
@@ -390,8 +412,28 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     return () => controller.abort()
   }, [active, workspace, tagIds, filterKey])
 
+  function confirmLeavingDraft() {
+    return !draft.saving && (
+      !editing || !draft.dirty ||
+      window.confirm('Descartar alterações não salvas?')
+    )
+  }
+
+  function leavePage() {
+    if (navigationBusy || !confirmLeavingDraft()) return false
+    setEditing(false)
+    return true
+  }
+
+  function changeView(next: typeof view) {
+    if (view !== next && !leavePage()) return
+    if (next === 'conversations') setConversationToOpen('')
+    setView(next)
+    setSidebar(false)
+  }
+
   function openConversation(id: string) {
-    if (pageBusy) return
+    if (!leavePage()) return
     setPageAction(null)
     setConversationToOpen(id)
     setView('conversations')
@@ -406,13 +448,15 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }, [pages, pageToOpen])
 
   function selectPage(id: string) {
-    if (pageBusy) return
+    if (editing && view === 'pages' && selected === id) return false
+    if (!leavePage()) return false
     setPageAction(null)
     setView('pages')
     if (selected !== id) setLoading(true)
     setSelected(id)
     previewRevision(null)
     setSidebar(false)
+    return true
   }
 
   function previewRevision(value: Revision | null) {
@@ -449,7 +493,9 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     setRestoring(true)
     setRestoreError('')
     try {
-      updatePage(await restorePageRevision(baseline, revision))
+      updatePage(await restorePageRevision(
+        baseline, revision, v2 ? request : undefined
+      ))
       previewRevision(null)
       setRefresh(old => old + 1)
     } catch (err) {
@@ -469,6 +515,10 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }, [pageAction, view, loading, page])
 
   function openWorkspace(id: string) {
+    if (v2) {
+      if (editing && workspace === id && view === 'pages') return
+      if (!leavePage()) return
+    }
     setPageAction(null)
     setPageToOpen('')
     setQuery('')
@@ -478,24 +528,37 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   }
 
   function workspaceMenu(target: Workspace) {
+    if (v2 && target.role === 'viewer') return null
+
+    const owner = !v2 || target.role === 'owner'
+
     const open = (operation: WorkspaceOperation) => setWorkspaceAction({ target, operation })
     return <ContextMenu label={`Ações do workspace ${target.name}`} disabled={!session || pageBusy}
       actions={[
-        { label: 'Renomear', run: () => open('rename') },
+        ...(owner ? [
+          { label: 'Renomear', run: () => open('rename') },
+        ] : []),
         { label: 'Criar página', run: () => {
           openWorkspace(target.id)
           setCreating({ kind: 'page', root: true })
         } },
-        ...(workspaces.length > 1 ? [{ label: 'Mover página existente', run: () => open('transfer') }] : []),
+        ...(owner && workspaces.filter(
+          item => !v2 || item.role === 'owner'
+        ).length > 1 ? [
+          { label: 'Mover página existente', run: () => open('transfer') }
+        ] : []),
         { label: 'Abrir lixeira', run: () => {
           openWorkspace(target.id)
           setManaging('trash')
         } },
-        { label: 'Excluir workspace vazio', run: () => open('delete') },
+        ...(owner ? [
+          { label: v2 ? 'Excluir workspace' : 'Excluir workspace vazio', run: () => open('delete') },
+        ] : []),
       ]} />
   }
 
   function pageMenu(node: { id: string; title: string }) {
+    if (!canEdit) return null
     const actions: [string, Tab | 'edit' | 'child'][] = [
       ['Editar', 'edit'], ['Criar subpágina', 'child'], ['Mover', 'move'], ['Ordenar', 'order'],
       ['Gerenciar tags', 'tags'], ['Gerenciar referências', 'links'], ['Associar projeto', 'project'],
@@ -522,8 +585,18 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
     return () => window.removeEventListener('keydown', shortcut)
   }, [active])
 
+  const currentWorkspace =
+    workspaces.find(w => w.id === workspace)
+
   const workspaceName =
-    workspaces.find(w => w.id === workspace)?.name || 'Workspace'
+    currentWorkspace?.name || 'Workspace'
+
+  const canEdit = !v2 ||
+    currentWorkspace?.role === 'owner' ||
+    currentWorkspace?.role === 'editor'
+
+  const canOwn = !v2 ||
+    currentWorkspace?.role === 'owner'
 
   const environment = session?.environment.toUpperCase() || 'OFFLINE'
 
@@ -543,6 +616,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
   const matching = tagIds.length && tagMatches?.key === filterKey ? tagMatches.ids : undefined
 
   return (
+    <KnowledgeScope workspace={currentWorkspace}>
     <div className="app-shell">
 
       {managing && (
@@ -596,7 +670,10 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
       {workspaceAction && (
         <WorkspaceDialog active={active} workspace={workspaceAction.target} operation={workspaceAction.operation}
-          others={workspaces.filter(item => item.id !== workspaceAction.target.id)}
+          others={workspaces.filter(item =>
+            item.id !== workspaceAction.target.id &&
+            (!v2 || item.role === 'owner')
+          )}
           onClose={() => setWorkspaceAction(null)}
           onChanged={(item, deleted) => {
             const next = workspaces.flatMap(old => old.id === item.id ? (deleted ? [] : [item]) : [old])
@@ -610,6 +687,15 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             setTreeRefresh(old => old + 1)
           }}
         />
+      )}
+
+      {showWorkspaceTrash && (
+        <WorkspaceTrashDialog onClose={() => setShowWorkspaceTrash(false)}
+          onRestored={async () => {
+            const updated = await api.workspaces()
+            setWorkspaces(updated)
+            if (!workspace) openWorkspace(updated[0]?.id || '')
+          }} />
       )}
 
       {creating && (
@@ -666,35 +752,31 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         <nav className="workspace-list">
           <button
             className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
-            disabled={pageBusy}
-            onClick={() => { setView('pages'); setSidebar(false) }}
+            disabled={navigationBusy}
+            onClick={() => changeView('pages')}
           >
             <BookOpen size={17} /> Páginas
           </button>
 
           <button
             className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
-            disabled={pageBusy}
-            onClick={() => { setView('projects'); setSidebar(false) }}
+            disabled={navigationBusy}
+            onClick={() => changeView('projects')}
           >
             <FolderKanban size={17} /> Projetos
           </button>
 
           <button
             className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
-            disabled={pageBusy}
-            onClick={() => {
-              setConversationToOpen('')
-              setView('conversations')
-              setSidebar(false)
-            }}
+            disabled={navigationBusy}
+            onClick={() => changeView('conversations')}
           >
             <MessageSquare size={17} /> Conversas
           </button>
 
           <button
             className="workspace-item"
-            disabled={pageBusy || !active || !workspace}
+            disabled={pageBusy || !active || !workspace || !canEdit}
             title={`Lixeira: ${workspaceName}`}
             onClick={() => {
               setView('pages')
@@ -725,14 +807,18 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
           {workspaces.map(w => (
             <div className="context-row" key={w.id}>
               <button className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
-                disabled={pageBusy} onClick={() => openWorkspace(w.id)}>
+                disabled={navigationBusy} onClick={() => openWorkspace(w.id)}>
                 <Folder size={17} />
-                <span>{w.name}</span>
+                <span>{w.name}{v2 && (
+                  <small className="muted"> · {w.role}</small>
+                )}</span>
               </button>
               {workspaceMenu(w)}
             </div>
           ))}
         </nav>
+        {v2 && <button className="hud-button" disabled={!active || pageBusy}
+          onClick={() => setShowWorkspaceTrash(true)}>Workspaces excluídos</button>}
 
         <div className="hud-divider" />
 
@@ -742,7 +828,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             className="section-add"
             aria-label="Criar página"
             title="Criar página ou subpágina"
-            disabled={pageBusy || !workspace || loading}
+            disabled={pageBusy || !workspace || loading || !canEdit}
             onClick={() => setCreating({ kind: 'page' })}
           >
             <Plus size={17} />
@@ -790,7 +876,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               nodes={matching ? withAncestors(pages, matching) : pages}
               selected={selected}
               onSelect={selectPage}
-              selectionDisabled={restoring}
+              selectionDisabled={restoring || (v2 && draft.saving)}
               matching={matching}
               renderMenu={pageMenu}
             />
@@ -808,14 +894,24 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
         </div>
 
         <footer className="sidebar-footer">
+          {identityName && (
+            <div className="muted small">{identityName}</div>
+          )}
+          {onAccount && (
+            <button className="hud-button" disabled={navigationBusy} onClick={() => {
+              if (confirmLeavingDraft()) onAccount()
+            }}>Minha conta</button>
+          )}
           <div className="system-status">
             <Activity size={16} />
             {session ? 'API CONECTADA' : 'API INDISPONÍVEL'}
           </div>
           <div className="muted small">LOCAL-FIRST // SQLite {session?.schema_version || '—'}</div>
           <div className="environment">{environment}</div>
-          <button className="hud-button" disabled={loggingOut} onClick={() => {
-            if (!editing || window.confirm('Sair e descartar alterações não salvas?')) onLogout()
+          <button className="hud-button" disabled={loggingOut || (v2 && draft.saving)} onClick={() => {
+            const confirmed = v2 ? confirmLeavingDraft()
+              : !editing || window.confirm('Sair e descartar alterações não salvas?')
+            if (confirmed) onLogout()
           }}>
             <LogOut size={15} /> {loggingOut ? 'Saindo…' : 'Sair'}
           </button>
@@ -827,12 +923,14 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
         {view !== 'pages' ? (
           <Library
-            key={`${view}-${conversationToOpen}`}
+            key={`${view}-${conversationToOpen}-${v2 ? workspace : ''}`}
             active={active}
             view={view}
             navigation={mobileMenu}
             initialConversation={conversationToOpen}
-            workspaces={workspaces}
+            workspaces={v2
+              ? workspaces.filter(item => item.id === workspace)
+              : workspaces}
             onOpenConversation={openConversation}
             onOpenPage={(ws, id) => {
               setPageToOpen(id)
@@ -880,10 +978,9 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
               <button
                 className="search-result"
                 key={result.id}
-                disabled={restoring}
+                disabled={restoring || (v2 && draft.saving)}
                 onClick={() => {
-                  selectPage(result.id)
-                  setQuery('')
+                  if (selectPage(result.id) || !v2) setQuery('')
                 }}
               >
                 <strong>{result.title}</strong>
@@ -912,16 +1009,20 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
             <h1>{workspace ? workspaceName : 'Nenhum workspace'}</h1>
             <p className="muted">{workspace ? 'Este workspace ainda não tem páginas ativas.' : 'Crie um workspace para organizar suas páginas.'}</p>
             <div className="editor-controls">
-              <button className="hud-button primary" disabled={!active} onClick={() => setCreating(
+              <button className="hud-button primary"
+                disabled={!active || Boolean(workspace && !canEdit)}
+                onClick={() => setCreating(
                 workspace ? { kind: 'page', root: true } : { kind: 'workspace' }
               )}><Plus size={16} /> {workspace ? 'Criar página' : 'Criar workspace'}</button>
-              {workspace && workspaces.length > 1 && (
+              {workspace && canOwn && workspaces.filter(
+                item => !v2 || item.role === 'owner'
+              ).length > 1 && (
                 <button className="hud-button" disabled={!active} onClick={() => {
                   const target = workspaces.find(item => item.id === workspace)
                   if (target) setWorkspaceAction({ target, operation: 'transfer' })
                 }}>Mover página existente</button>
               )}
-              {workspace && <button className="hud-button" disabled={!active}
+              {workspace && canEdit && <button className="hud-button" disabled={!active}
                 onClick={() => setManaging('trash')}>Abrir lixeira</button>}
             </div>
           </section>
@@ -958,6 +1059,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                 <Editor
                   key={selected}
                   page={page}
+                  onDraftState={v2 ? setDraft : undefined}
                   onSaved={saved => {
                     updatePage(saved)
                     setEditing(false)
@@ -979,7 +1081,9 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                         <button className="hud-button" disabled={restoring} onClick={() => previewRevision(null)}>
                           Cancelar
                         </button>
-                        <button className="hud-button primary" disabled={restoring} onClick={() => void restorePreview()}>
+                        <button className="hud-button primary"
+                          disabled={restoring || !canOwn}
+                          onClick={() => void restorePreview()}>
                           {restoring ? 'Restaurando…' : 'Restaurar revisão'}
                         </button>
                       </div>
@@ -987,7 +1091,9 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                   ) : (
                     <>
                       <BookOpen size={17} /> CONTEÚDO DA PÁGINA
-                      <button className="text-button hud-button primary" onClick={() => setEditing(true)}>
+                      <button className="text-button hud-button primary"
+                        disabled={!canEdit}
+                        onClick={() => setEditing(true)}>
                         Editar página
                       </button>
                     </>
@@ -1042,7 +1148,7 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
                     <button
                       key={s.id}
                       className="linked-item"
-                      disabled={pageBusy}
+                      disabled={navigationBusy}
                       onClick={() => openConversation(s.id)}
                     >
                       <MessageSquare size={14} />
@@ -1077,10 +1183,11 @@ export default function App({ session, onLogout, loggingOut, logoutError }: {
 
         <footer className="main-footer">
           VILLAZ KNOWLEDGE // CYBER HUD
-          <span>API V1 · SCHEMA {session?.schema_version || '—'}</span>
+          <span>API {v2 ? 'V2' : 'V1'} · SCHEMA {session?.schema_version || '—'}</span>
         </footer>
 
       </main>
     </div>
+    </KnowledgeScope>
   )
 }

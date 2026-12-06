@@ -14,8 +14,8 @@ DEFAULT_BODY_LIMIT = 256 * 1024
 # Cada caractere fora do BMP pode ocupar 12 bytes em JSON escapado.
 PAGE_BODY_LIMIT = 24_000_000 + DEFAULT_BODY_LIMIT
 PAGE_BODY_ROUTES = {
-    "POST": re.compile(r"/api/v1/workspaces/[^/]+/pages/?"),
-    "PATCH": re.compile(r"/api/v1/pages/[^/]+/?"),
+    "POST": re.compile(r"/api/v[12]/workspaces/[^/]+/pages/?"),
+    "PATCH": re.compile(r"/api/v[12]/pages/[^/]+/?"),
 }
 
 
@@ -48,7 +48,12 @@ class HttpProtection:
         path = scope["path"]
         method = scope["method"]
         page_route = PAGE_BODY_ROUTES.get(method)
-        if path.rstrip("/") == LOGIN_PATH:
+        if path.rstrip("/") in {
+            LOGIN_PATH,
+            "/api/v2/auth/login",
+            "/api/v2/auth/reauthenticate",
+            "/api/v2/me/password",
+        }:
             limit = LOGIN_BODY_LIMIT
         elif page_route and page_route.fullmatch(path):
             limit = PAGE_BODY_LIMIT

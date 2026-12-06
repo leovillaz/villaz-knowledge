@@ -1,5 +1,6 @@
+import { pagePrecondition } from './KnowledgeContext'
+import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useRef, useState } from 'react'
-import { request } from './api'
 import type { Page } from './api'
 import { ConversationPicker } from './ConversationSearch'
 
@@ -28,6 +29,7 @@ export default function PageSources({
   active,
   onChanged,
 }: Props) {
+  const { request, v2 } = useKnowledgeApi()
   const [projects, setProjects] = useState<Project[]>([])
   const [linked, setLinked] = useState<Conversation[]>([])
   const [project, setProject] = useState(page.project_id || '')
@@ -118,6 +120,7 @@ export default function PageSources({
             project_id: project || null,
             expected_revision: page.revision,
             expected_generation: page.generation,
+            ...(v2 ? pagePrecondition(page) : {}),
           },
         ))}
       >

@@ -1,5 +1,10 @@
 # Processo de release
 
+> CP07: o procedimento abaixo é **legado Streamlit**. A preparação Web v6,
+> incluindo a separação de código/banco e o contrato de rollback, está em
+> [Release Web v6](RELEASE_WEB_V6.md). Não execute `switch-release.sh` para
+> ativar a API v2. Nenhuma publicação, merge ou parada foi autorizada.
+
 `main` permanece estável; mudanças seguem por branch, pull request e revisão manual. Execute a suíte, `pip check`, `git diff --check` e revise dados pessoais, segredos, bancos e backups antes de publicar. Atualize `deploy/requirements-lock.txt` com versões exatas e teste em ambiente isolado quando atualizar dependências. A Fase 1.5 usa releases independentes; STG é homologação sob demanda para alterações críticas e migrações, não etapa obrigatória de toda mudança.
 
 ## Construção

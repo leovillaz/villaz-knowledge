@@ -1,0 +1,24 @@
+# Example only; never install or activate during CP07-A.
+[Unit]
+Description=VillaZ Knowledge Web v6
+After=network.target
+RequiresMountsFor=/mnt/DADOS
+
+[Service]
+Type=simple
+User=REPLACE_USER
+WorkingDirectory=/ABSOLUTE/RELEASE
+UMask=0077
+Environment=VILLAZ_ENV=prd
+Environment=VILLAZ_API_V2_PRD=1
+Environment=VILLAZ_AUTH_ALLOW_HTTP=0
+Environment=VILLAZ_AUTH_ORIGIN=https://REPLACE_HOST
+Environment=VILLAZ_DATABASE=/ABSOLUTE/PRIVATE_V6/knowledge.sqlite3
+Environment=VILLAZ_PRD_DATABASE=/ABSOLUTE/PRIVATE_V6/knowledge.sqlite3
+Environment=VILLAZ_WEB_DIST=/ABSOLUTE/RELEASE/web-dist
+ExecStart=/ABSOLUTE/RELEASE/.venv/bin/python -m uvicorn villaz_knowledge.api.production:create_app --factory --host 127.0.0.1 --port 18082 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

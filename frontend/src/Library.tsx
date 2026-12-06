@@ -1,3 +1,4 @@
+import { useKnowledgeApi } from './KnowledgeContext'
 import {
   useEffect, useRef, useState,
   type FormEvent, type ReactNode,
@@ -10,7 +11,7 @@ import {
 
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ApiError, request, type Workspace } from './api'
+import { ApiError, type Workspace } from './api'
 import ContextMenu from './ContextMenu'
 import ConversationLinkDialog from './ConversationLinkDialog'
 import {
@@ -84,6 +85,7 @@ function SafeContent({ text }: { text: string }) {
 }
 
 export default function Library(props: Props) {
+  const { request, v2, workspace, canEdit } = useKnowledgeApi()
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState('')
   const [project, setProject] = useState<ProjectDetail | null>(null)
@@ -108,6 +110,7 @@ export default function Library(props: Props) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState('')
+  const [expectedAcl, setExpectedAcl] = useState<number | undefined>()
   const [editing, setEditing] = useState(false)
 
   const [error, setError] = useState('')
@@ -201,6 +204,7 @@ export default function Library(props: Props) {
     setName(value?.name || '')
     setDescription(value?.description || '')
     setExpectedUpdatedAt(value?.updated_at ?? '')
+    setExpectedAcl(workspace?.acl_version)
     setProjectId(value?.id || '')
     setEditing(true)
     setError('')
@@ -215,6 +219,10 @@ export default function Library(props: Props) {
         const result = projectId
           ? await request<Project>(`/projects/${enc(projectId)}`, 'PATCH', {
               ...fields, expected_updated_at: expectedUpdatedAt,
+              ...(v2 ? {
+                expected_workspace_id: workspace?.id,
+                expected_acl_version: expectedAcl,
+              } : {}),
             })
           : await request<Project>('/projects', 'POST', fields)
         setProjectId(result.id)
@@ -245,12 +253,25 @@ export default function Library(props: Props) {
   function changeProjectStatus(item: Project) {
     const active = item.status === 'active'
     if (!window.confirm(active ? 'Arquivar este projeto?' : 'Reativar este projeto?')) return
-    void run(() => request(`/projects/${enc(item.id)}/status`, 'POST', {
-      status: active ? 'archived' : 'active',
-    }))
+    const status = active ? 'archived' : 'active'
+
+    void run(() => v2
+      ? request(`/projects/${enc(item.id)}`, 'PATCH', {
+        name: item.name,
+        description: item.description,
+        status,
+        expected_workspace_id: workspace?.id,
+        expected_acl_version: workspace?.acl_version,
+        expected_updated_at: item.updated_at,
+      })
+      : request(`/projects/${enc(item.id)}/status`, 'POST', {
+        status,
+      })
+    )
   }
 
   function projectMenu(item: Project) {
+    if (!canEdit) return null
     return <ContextMenu label={`Ações do projeto ${item.name}`} disabled={!props.active || busy || editing}
       actions={[
         { label: 'Editar', run: () => startProject(item) },
@@ -263,6 +284,7 @@ export default function Library(props: Props) {
   }
 
   function conversationMenu(item: Conversation) {
+    if (!canEdit) return null
     const openLink = (kind: 'project' | 'page') => {
       setFeedback('')
       setLink({ conversation: item, kind })
@@ -311,7 +333,7 @@ export default function Library(props: Props) {
         {props.view === 'projects' && (
           <button
             className="hud-button primary"
-            disabled={busy || editing}
+            disabled={busy || editing || !canEdit}
             onClick={() => startProject()}
           >
             <Plus size={16} /> Novo projeto
@@ -448,7 +470,7 @@ export default function Library(props: Props) {
                   <button
                     className="hud-button"
                     aria-label="Remover associação"
-                    disabled={busy}
+                    disabled={busy || !canEdit}
                     onClick={() => void run(() =>
                       request(
                         `/projects/${enc(projectId)}/conversations/${enc(c.id)}`,
@@ -461,7 +483,7 @@ export default function Library(props: Props) {
                 </div>
               ))}
 
-              {currentProject.status === 'active' && (
+              {currentProject.status === 'active' && canEdit && (
                 <ConversationPicker
                   key={currentProject.id}
                   active={props.active}

@@ -1,5 +1,7 @@
+import { useKnowledgeApi } from './KnowledgeContext'
+import { LifecycleConfirm } from './ContentLifecycle'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { api, request, type Page, type PageNode, type Workspace } from './api'
+import { type Page, type PageNode, type Workspace } from './api'
 
 export type WorkspaceOperation = 'rename' | 'delete' | 'transfer'
 
@@ -19,6 +21,7 @@ export default function WorkspaceDialog({ active, operation, workspace, others, 
   onTransfer: (page: Page) => void
 }) {
   const [name, setName] = useState(operation === 'rename' ? workspace.name : '')
+  const { api, request, v2 } = useKnowledgeApi()
   const [source, setSource] = useState('')
   const [pages, setPages] = useState<PageNode[] | null>(null)
   const [pageId, setPageId] = useState('')
@@ -61,16 +64,51 @@ export default function WorkspaceDialog({ active, operation, workspace, others, 
     try {
       const path = `/workspaces/${encodeURIComponent(workspace.id)}`
       if (operation === 'rename') {
-        const updated = await request<Workspace>(path, 'PATCH', { name, expected_name: workspace.name })
-        onChanged(updated, false)
+        const updated = await request<Workspace>(path, 'PATCH', {
+          name, expected_name: workspace.name,
+          ...(v2 ? {
+            expected_acl_version: workspace.acl_version,
+          } : {}),
+        })
+        onChanged(v2
+          ? { ...workspace, ...updated }
+          : updated, false)
       } else if (operation === 'delete') {
-        await request(path, 'DELETE', { confirmation: name })
+        await request(path, 'DELETE', {
+          confirmation: name,
+          ...(v2 ? {
+            expected_acl_version: workspace.acl_version,
+          } : {}),
+        })
         onChanged(workspace, true)
       } else if (selected) {
-        const moved = await request<Page>(`/pages/${encodeURIComponent(selected.id)}/transfer`, 'POST', {
-          workspace_id: workspace.id, expected_workspace_id: source,
-          expected_parent_id: selected.parent_id, expected_position: selected.position,
-        })
+        const pagePath = `/pages/${encodeURIComponent(selected.id)}`
+
+        const plan = v2
+          ? await request<{
+            confirmed_count: number
+            fingerprint: string
+          }>(
+            `${pagePath}/transfer-preview?`
+              + new URLSearchParams({ workspace_id: workspace.id })
+          )
+          : {
+            workspace_id: workspace.id,
+            expected_workspace_id: source,
+            expected_parent_id: selected.parent_id,
+            expected_position: selected.position,
+          }
+
+        if (v2 && 'confirmed_count' in plan) {
+          if (!window.confirm(
+            `Transferir ${plan.confirmed_count} página(s) para "${workspace.name}"? `
+            + 'Os membros do destino poderão acessar o conteúdo transferido.'
+          )) return
+        }
+
+        const moved = await request<Page>(
+          `${pagePath}/transfer`, 'POST', plan
+        )
         onTransfer(moved)
       }
       onClose()
@@ -80,6 +118,21 @@ export default function WorkspaceDialog({ active, operation, workspace, others, 
       pending.current = false
       setBusy(false)
     }
+  }
+
+  if (v2 && operation === 'delete') {
+    return (
+      <dialog ref={modal} className="create-dialog" aria-labelledby="workspace-dialog-title"
+        onCancel={event => { event.preventDefault(); if (!pending.current) onClose() }}>
+        <header className="panel-heading" id="workspace-dialog-title">Excluir workspace</header>
+        <LifecycleConfirm workspace={workspace.id} operation="workspace-trash"
+          onPending={value => { pending.current = value }}
+          onCancel={onClose} onDone={() => {
+            onChanged(workspace, true)
+            onClose()
+          }} />
+      </dialog>
+    )
   }
 
   return (

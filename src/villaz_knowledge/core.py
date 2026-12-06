@@ -5,11 +5,19 @@ import sqlite3
 from contextlib import contextmanager
 from uuid import uuid4
 
-from villaz_knowledge import knowledge
+from villaz_knowledge import knowledge, schema_versions as sv
 
 
 @contextmanager
-def _write(db):
+def _write(db, *, within_transaction=False):
+    if within_transaction:
+        if not db.in_transaction:
+            raise RuntimeError('Transação externa obrigatória.')
+
+        with knowledge._atomic(db):
+            yield
+        return
+
     if not db.execute('PRAGMA foreign_keys').fetchone()[0]:
         raise ValueError('Chaves estrangeiras devem estar habilitadas.')
     if db.in_transaction:
@@ -144,10 +152,10 @@ def create_page(db, workspace, title, content='', *, parent=None, project_id=Non
         return get_page(db, document['id'])
 
 
-def move_page(db, identifier, parent, position, *, expected_location=None):
+def move_page(db, identifier, parent, position, *, expected_location=None, within_transaction=False):
     if type(position) is not int or position < 0:
         raise ValueError('Posição inválida.')
-    with _write(db):
+    with _write(db, within_transaction=within_transaction):
         page = get_page(db, identifier)
         if page['status'] != 'active':
             raise ValueError('Página na lixeira.')
@@ -175,9 +183,9 @@ _SUBTREE = """WITH RECURSIVE subtree(id) AS (
 ) """
 
 
-def transfer_page(db, identifier, destination, *, expected_location):
+def transfer_page(db, identifier, destination, *, expected_location, within_transaction=False):
     """Move a subárvore para a raiz de outro workspace, preservando vínculos compatíveis."""
-    with _write(db):
+    with _write(db, within_transaction=within_transaction):
         page = get_page(db, identifier)
         source = page['workspace_id']
         if page['status'] != 'active' or (source, page['parent_id'], page['position']) != expected_location:
@@ -273,7 +281,13 @@ def link_conversation(db, page, conversation):
             raise ValueError('Página na lixeira.')
         if db.execute('SELECT 1 FROM conversations WHERE id=?', (conversation,)).fetchone() is None:
             raise LookupError('Conversa não encontrada.')
-        db.execute('INSERT INTO page_conversations VALUES (?, ?, ?)', (page, conversation, knowledge._now()))
+        if db.execute("PRAGMA user_version").fetchone()[0] == sv.FINAL_VERSION:
+            db.execute("""INSERT INTO page_conversations
+                (page_id, conversation_id, created_at, workspace_id)
+                VALUES (?, ?, ?, (SELECT workspace_id FROM pages WHERE document_id=?))""",
+                (page, conversation, knowledge._now(), page))
+        else:
+            db.execute('INSERT INTO page_conversations VALUES (?, ?, ?)', (page, conversation, knowledge._now()))
 
 
 def unlink_conversation(db, page, conversation):
@@ -282,12 +296,18 @@ def unlink_conversation(db, page, conversation):
             raise LookupError('Conversa não associada.')
 
 
-def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET, expected_generation=None):
+def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET, expected_generation=None, within_transaction=False):
     """Recupera página da lixeira, opcionalmente escolhendo um novo pai."""
-    with _write(db):
+    with _write(db, within_transaction=within_transaction):
         page = get_page(db, identifier)
         if page['status'] != 'trashed':
             raise ValueError('Página não está na lixeira.')
+
+        if within_transaction:
+            knowledge._check_revision(
+                page, expected_revision, expected_generation
+            )
+
         destination = page['parent_id'] if parent is knowledge._UNSET else parent
         _validate_parent(db, page['workspace_id'], identifier, destination)
         if destination != page['parent_id']:
@@ -296,6 +316,11 @@ def restore_page(db, identifier, expected_revision, *, parent=knowledge._UNSET, 
             db.execute('UPDATE pages SET parent_id=?, position=?, updated_at=? WHERE document_id=?',
                        (destination, len(target), knowledge._now(), identifier))
             _positions(db, _siblings(db, page['workspace_id'], old_parent, identifier))
+        if within_transaction:
+            expected_generation = get_page(
+                db, identifier
+            )['generation']
+
         knowledge.set_document_status(
             db, identifier, expected_revision, 'active',
             expected_generation=expected_generation

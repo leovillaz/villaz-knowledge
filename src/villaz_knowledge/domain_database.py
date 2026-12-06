@@ -100,7 +100,7 @@ def open_domain_database(path):
 
         def authorizer(action, arg1, arg2, database, trigger):
             if action == sqlite3.SQLITE_PRAGMA:
-                ok = arg2 is None and arg1.lower() in {"foreign_keys", "data_version"}
+                ok = arg2 is None and arg1.lower() in {"foreign_keys", "data_version", "user_version"}
                 # O SQLite continua exigindo todas as chaves no commit e reinicia
                 # este pragma ao encerrar a transação. Desativá-lo segue proibido.
                 defer_until_commit = arg1.lower() == "defer_foreign_keys" and arg2 == "ON" and db.in_transaction

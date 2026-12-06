@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { pagePrecondition } from './KnowledgeContext'
+import { useKnowledgeApi } from './KnowledgeContext'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Bold, Italic, Heading2, List, ListChecks,
   Code, Quote, Table2, Save, X,
@@ -10,6 +12,8 @@ import { formatMarkdownList } from './markdownLists'
 import { savePage } from './mutations'
 
 type Mode = 'edit' | 'preview' | 'split'
+
+export type DraftState = { dirty: boolean; saving: boolean }
 
 const tools = [
   { label: 'Negrito', icon: Bold, before: '**', after: '**', text: 'Texto' },
@@ -26,12 +30,15 @@ export default function Editor({
   page,
   onSaved,
   onCancel,
+  onDraftState,
 }: {
   page: Page
   onSaved: (page: Page) => void
   onCancel: () => void
+  onDraftState?: (state: DraftState) => void
 }) {
   const [title, setTitle] = useState(page.title)
+  const { request, v2 } = useKnowledgeApi()
   const [content, setContent] = useState(page.content)
   const [baseline, setBaseline] = useState(page)
   const [mode, setMode] = useState<Mode>('split')
@@ -45,6 +52,14 @@ export default function Editor({
   const dirty =
     title !== baseline.title ||
     content !== baseline.content
+
+  useLayoutEffect(() => {
+    onDraftState?.({ dirty, saving })
+  }, [dirty, saving, onDraftState])
+
+  useLayoutEffect(() => () => {
+    onDraftState?.({ dirty: false, saving: false })
+  }, [onDraftState])
 
   useEffect(() => {
     if (!dirty) return
@@ -107,13 +122,19 @@ export default function Editor({
     setError('')
 
     try {
-      const saved = await savePage(
-        page.document_id,
-        title,
-        content,
-        baseline.revision,
-        baseline.generation,
-      )
+      const saved = v2
+        ? await request<Page>(
+          `/pages/${encodeURIComponent(page.document_id)}`,
+          'PATCH',
+          { title, content, ...pagePrecondition(baseline) },
+        )
+        : await savePage(
+          page.document_id,
+          title,
+          content,
+          baseline.revision,
+          baseline.generation,
+        )
 
       setBaseline(saved)
       setTitle(saved.title)

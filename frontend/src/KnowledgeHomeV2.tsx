@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react'
+
+import App from './App'
+import AccountShellV2 from './AccountShellV2'
+import AdminPanelV2 from './AdminPanelV2'
+import WorkspaceSharingV2 from './WorkspaceSharingV2'
+import WorkspaceAccessBoundary from './WorkspaceAccessBoundary'
+
+import { KnowledgeIdentity } from './KnowledgeContext'
+import type { IdentityClient } from './apiV2'
+
+function KnowledgeHome({
+  client,
+  onLogout,
+  onPasswordChanged,
+}: {
+  client: IdentityClient
+  onLogout: () => void
+  onPasswordChanged: () => void
+}) {
+  const [account, setAccount] = useState(false)
+  const [admin, setAdmin] = useState(false)
+  const [sharing, setSharing] = useState(false)
+
+  useEffect(() => {
+    function verify() {
+      if (
+        document.visibilityState === 'visible'
+        && client.active
+      ) {
+        // O cliente encerra a sessão se a identidade
+        // ou o vínculo CSRF tiver sido alterado.
+        void client.verify().catch(() => {})
+      }
+    }
+
+    window.addEventListener('focus', verify)
+
+    document.addEventListener(
+      'visibilitychange', verify
+    )
+
+    return () => {
+      window.removeEventListener('focus', verify)
+
+      document.removeEventListener(
+        'visibilitychange', verify
+      )
+    }
+  }, [client])
+
+  if (sharing) {
+    return (
+      <WorkspaceSharingV2
+        client={client}
+        onBack={() => setSharing(false)}
+      />
+    )
+  }
+
+  if (admin) {
+    return (
+      <AdminPanelV2
+        client={client}
+        onBack={() => setAdmin(false)}
+        onLogout={onLogout}
+      />
+    )
+  }
+
+  if (account) {
+    return (
+      <AccountShellV2
+        client={client}
+        onLogout={onLogout}
+        onPasswordChanged={onPasswordChanged}
+        onOpenKnowledge={() => setAccount(false)}
+        onOpenSharing={() => setSharing(true)}
+        onOpenAdmin={
+          client.session.global_role === 'administrator'
+            ? () => setAdmin(true)
+            : undefined
+        }
+      />
+    )
+  }
+
+  return (
+    <KnowledgeIdentity client={client}>
+      <App
+        session={{
+          environment: 'dev',
+          schema_version: 6005,
+          csrf_token: client.session.csrf_token,
+        }}
+        onLogout={onLogout}
+        loggingOut={false}
+        logoutError=""
+        identityName={client.session.display_name}
+        onAccount={() => setAccount(true)}
+      />
+    </KnowledgeIdentity>
+  )
+}
+
+
+export default function KnowledgeHomeV2(
+  props: Parameters<typeof KnowledgeHome>[0],
+) {
+  return (
+    <WorkspaceAccessBoundary
+      client={props.client}
+      onLogout={props.onLogout}
+    >
+      <KnowledgeHome {...props}/>
+    </WorkspaceAccessBoundary>
+  )
+}

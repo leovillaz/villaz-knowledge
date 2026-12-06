@@ -1,3 +1,6 @@
+import { pagePrecondition } from './KnowledgeContext'
+import { useKnowledgeApi } from './KnowledgeContext'
+import { LifecycleConfirm } from './ContentLifecycle'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageSources from './PageSources'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
@@ -6,8 +9,7 @@ import {
   Tag, Link2, ArrowUp, ArrowDown,
 } from 'lucide-react'
 
-import {
-  api, request, type Page, type PageNode, type Tag as PageTag,
+import { type Page, type PageNode, type Tag as PageTag,
   type References, type Revision,
 } from './api'
 
@@ -17,6 +19,7 @@ type ManagedNode = PageNode & {
 }
 
 type Management = {
+  acl_version?: number
   pages: ManagedNode[]
   tags: PageTag[]
 }
@@ -38,6 +41,7 @@ type Props = {
 }
 
 export default function ManageDialog(props: Props) {
+  const { api, request, v2, canOwn } = useKnowledgeApi()
   const tab = props.tab
   const [data, setData] = useState<Management | null>(null)
   const [busy, setBusy] = useState(false)
@@ -51,6 +55,10 @@ export default function ManageDialog(props: Props) {
     props.page?.parent_id || ''
   )
   const [completed, setCompleted] = useState(false)
+  const [trashAction, setTrashAction] = useState<{
+    operation: 'page-restore' | 'page-purge' | 'trash-empty'
+    pageId?: string
+  } | null>(null)
 
   const modal = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
@@ -161,6 +169,12 @@ export default function ManageDialog(props: Props) {
         expected_workspace_id: props.workspace,
         expected_parent_id: current.parent_id,
         expected_position: current.position,
+        ...(v2 ? pagePrecondition({
+          workspace_id: props.workspace,
+          revision: current.revision,
+          generation: current.generation,
+          acl_version: data?.acl_version,
+        }) : {}),
       },
     ), pageId)
   }
@@ -527,9 +541,12 @@ export default function ManageDialog(props: Props) {
                     ) : (
                       <button
                         className="hud-button"
+                        disabled={!canOwn}
                         onClick={() => {
                           if (!confirmRevisionRestore(page, revision)) return
-                          void run(() => restorePageRevision(page, revision), pageId)
+                          void run(() => restorePageRevision(
+                            page, revision, v2 ? request : undefined
+                          ), pageId)
                         }}
                       >
                         Restaurar conteúdo
@@ -559,7 +576,17 @@ export default function ManageDialog(props: Props) {
               />
             )}
 
-            {tab === 'trash' && (
+            {tab === 'trash' && trashAction && (
+              <LifecycleConfirm workspace={props.workspace} {...trashAction}
+                onPending={value => { pending.current = value }}
+                onCancel={() => setTrashAction(null)}
+                onDone={async () => {
+                  await props.onChanged(trashAction.operation === 'page-restore' ? trashAction.pageId : undefined)
+                  props.onClose()
+                }} />
+            )}
+
+            {tab === 'trash' && !trashAction && (
               <>
                 <h3><Trash2 size={16} /> Lixeira</h3>
 
@@ -571,6 +598,10 @@ export default function ManageDialog(props: Props) {
                       <button
                         className="hud-button"
                         onClick={() => {
+                          if (v2) {
+                            setTrashAction({ operation: 'page-restore', pageId: n.id })
+                            return
+                          }
                           const original = active.find(
                             a => a.id === n.parent_id
                           )
@@ -591,12 +622,22 @@ export default function ManageDialog(props: Props) {
                               parent_id: destination,
                               expected_revision: n.revision,
                               expected_generation: n.generation,
+                              ...(v2 ? pagePrecondition({
+                                workspace_id: props.workspace,
+                                revision: n.revision,
+                                generation: n.generation,
+                                acl_version: data?.acl_version,
+                              }) : {}),
                             },
                           ), n.id)
                         }}
                       >
                         Recuperar
                       </button>
+                      {v2 && canOwn && <button className="hud-button danger"
+                        onClick={() => setTrashAction({ operation: 'page-purge', pageId: n.id })}>
+                        Excluir permanentemente
+                      </button>}
                     </div>
                   ))
                 }
@@ -604,11 +645,25 @@ export default function ManageDialog(props: Props) {
                 {!nodes.some(n => n.status === 'trashed') && (
                   <p className="muted">Lixeira vazia.</p>
                 )}
+                {v2 && canOwn && nodes.some(n => n.status === 'trashed') && (
+                  <button className="hud-button danger"
+                    onClick={() => setTrashAction({ operation: 'trash-empty' })}>Esvaziar lixeira</button>
+                )}
 
               </>
             )}
 
-            {tab === 'discard' && page && (
+            {tab === 'discard' && page && v2 && (
+              <LifecycleConfirm workspace={props.workspace} pageId={pageId} operation="page-trash"
+                onPending={value => { pending.current = value }}
+                onCancel={props.onClose}
+                onDone={async () => {
+                  await props.onChanged()
+                  props.onClose()
+                }} />
+            )}
+
+            {tab === 'discard' && page && !v2 && (
                   <>
 
                     <button
@@ -627,6 +682,7 @@ export default function ManageDialog(props: Props) {
                           {
                             expected_revision: page.revision,
                             expected_generation: page.generation,
+                            ...(v2 ? pagePrecondition(page) : {}),
                           },
                         ))
                       }}

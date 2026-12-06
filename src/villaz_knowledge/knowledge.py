@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from villaz_knowledge import schema_versions as sv
+
 _UNSET = object()
 
 
@@ -97,10 +99,16 @@ def link_conversation_project(connection, conversation_id, project_id):
             (project_id, conversation_id),
         ).fetchone() is not None:
             raise DuplicateAssociation("A conversa já está associada ao projeto.")
-        connection.execute(
-            "INSERT INTO conversation_projects (project_id, conversation_id, created_at) VALUES (?, ?, ?)",
-            (project_id, conversation_id, _now()),
-        )
+        if connection.execute("PRAGMA user_version").fetchone()[0] == sv.FINAL_VERSION:
+            connection.execute("""INSERT INTO conversation_projects
+                (project_id, conversation_id, created_at, workspace_id)
+                VALUES (?, ?, ?, ?)""",
+                (project_id, conversation_id, _now(), project["workspace_id"]))
+        else:
+            connection.execute(
+                "INSERT INTO conversation_projects (project_id, conversation_id, created_at) VALUES (?, ?, ?)",
+                (project_id, conversation_id, _now()),
+            )
         return get_conversation_project(connection, conversation_id, project_id)
 
 
