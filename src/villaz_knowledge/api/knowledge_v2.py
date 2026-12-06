@@ -398,6 +398,26 @@ def create_knowledge_test_app(path, *, production=False):
     def health():
         return {"status": "ok"}
 
+    @app.get("/api/v2/runtime")
+    def runtime_metadata(
+        transport=Depends(dev_transport),
+    ):
+        database = (
+            partial(candidate_database, version=FINAL_VERSION)
+            if production else open_scope_database
+        )
+
+        with database(path) as db:
+            db.execute("PRAGMA query_only=ON")
+            version = db.execute(
+                "PRAGMA user_version"
+            ).fetchone()[0]
+
+        return {
+            "environment": transport.environment,
+            "schema_version": version,
+        }
+
     @app.get("/api/v2/workspaces")
     def workspaces(
         request: Request,

@@ -118,6 +118,21 @@ class KnowledgeApiV2Tests(unittest.TestCase):
         self.client = self.new_client("owner")
         self.peer = self.new_client("other")
 
+    def test_runtime_metadata(self):
+        client = self.new_client()
+        response = client.get("/api/v2/runtime")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "environment": "dev",
+            "schema_version": 6004,
+        })
+        self.assertEqual(
+            response.headers["cache-control"], "no-store"
+        )
+        self.assertEqual(
+            client.get("/api/v2/workspaces").status_code, 401
+        )
+
     def create_user(self, db, username):
         return create_user(
             db,

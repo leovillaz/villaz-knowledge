@@ -3,6 +3,42 @@
 export type GlobalRole = 'administrator' | 'member'
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer'
 
+export interface RuntimeMetadata {
+  environment: 'dev' | 'prd'
+  schema_version: number
+}
+
+export async function fetchRuntime(
+  signal?: AbortSignal,
+): Promise<RuntimeMetadata> {
+  const value = await transport<RuntimeMetadata>(
+    '/runtime',
+    'GET',
+    undefined,
+    undefined,
+    signal,
+  )
+
+  if (
+    !value
+    || !Number.isInteger(value.schema_version)
+    || !(
+      (
+        value.environment === 'prd'
+        && value.schema_version === 6
+      )
+      || (
+        value.environment === 'dev'
+        && [6004, 6005, 6].includes(value.schema_version)
+      )
+    )
+  ) {
+    throw new Error('Metadados de ambiente inválidos.')
+  }
+
+  return value
+}
+
 export interface IdentitySession {
   principal_id: string
   username: string
