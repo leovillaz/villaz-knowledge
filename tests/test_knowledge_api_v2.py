@@ -33,6 +33,8 @@ ORIGIN = "https://knowledge.example.test"
 
 class KnowledgeApiV2Tests(unittest.TestCase):
 
+    expected_runtime_schema = 6004
+
     def setUp(self):
         root = Path(self.enterContext(
             tempfile.TemporaryDirectory()
@@ -124,7 +126,7 @@ class KnowledgeApiV2Tests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {
             "environment": "dev",
-            "schema_version": 6004,
+            "schema_version": self.expected_runtime_schema,
         })
         self.assertEqual(
             response.headers["cache-control"], "no-store"
