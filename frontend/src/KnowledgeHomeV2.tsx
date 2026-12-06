@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import App from './App'
+import { useRuntime } from './RuntimeMetadata'
 import AccountShellV2 from './AccountShellV2'
 import AdminPanelV2 from './AdminPanelV2'
 import WorkspaceSharingV2 from './WorkspaceSharingV2'
@@ -18,6 +19,7 @@ function KnowledgeHome({
   onLogout: () => void
   onPasswordChanged: () => void
 }) {
+  const runtime = useRuntime()
   const [account, setAccount] = useState(false)
   const [admin, setAdmin] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -89,8 +91,8 @@ function KnowledgeHome({
     <KnowledgeIdentity client={client}>
       <App
         session={{
-          environment: 'dev',
-          schema_version: 6005,
+          environment: runtime?.environment ?? 'indisponível',
+          schema_version: runtime?.schema_version ?? 0,
           csrf_token: client.session.csrf_token,
         }}
         onLogout={onLogout}
