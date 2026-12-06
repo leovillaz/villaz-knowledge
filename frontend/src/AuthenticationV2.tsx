@@ -9,6 +9,7 @@ import {
 import { LockKeyhole, LogOut } from 'lucide-react'
 
 import KnowledgeHomeV2 from './KnowledgeHomeV2'
+import { RuntimeLabel } from './RuntimeMetadata'
 
 import {
   IdentityClient,
@@ -447,7 +448,7 @@ export default function AuthenticationV2() {
         )}
 
         <p className="muted small">
-          API v2 · Ambiente experimental
+          <RuntimeLabel/>
         </p>
       </section>
     </main>

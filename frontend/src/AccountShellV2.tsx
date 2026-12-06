@@ -21,6 +21,8 @@ import {
   type IdentitySessionItem,
 } from './apiV2'
 
+import { RuntimeLabel } from './RuntimeMetadata'
+
 function formatDate(value: number) {
   return new Date(value * 1000)
     .toLocaleString('pt-BR')
@@ -271,7 +273,7 @@ export default function AccountShellV2({
       </header>
 
       <p className="muted small">
-        API v2 · Ambiente experimental
+        <RuntimeLabel/>
       </p>
 
       {onOpenAdmin

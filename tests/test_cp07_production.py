@@ -28,6 +28,47 @@ class ProductionTests(unittest.TestCase):
             "VILLAZ_AUTH_DATABASE": "", "VILLAZ_DEV_ROOT": str(self.path.parent / "dev"),
         }))
 
+    def test_runtime_metadata(self):
+        app = create_production_api()
+
+        with TestClient(
+            app, base_url=fixture.ORIGIN,
+            client=("127.0.0.1", 12345),
+        ) as client:
+            response = client.get("/api/v2/runtime")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {
+                "environment": "prd",
+                "schema_version": 6,
+            })
+            self.assertEqual(
+                response.headers["cache-control"], "no-store"
+            )
+            self.assertNotIn(
+                "www-authenticate", response.headers
+            )
+            self.assertEqual(
+                client.get("/api/v2/workspaces").status_code,
+                401,
+            )
+            self.assertEqual(
+                client.get("/api/v2/auth/session").status_code,
+                401,
+            )
+
+        for origin in (
+            fixture.ORIGIN.replace("https:", "http:"),
+            "https://wrong.example.test",
+        ):
+            with TestClient(
+                app, base_url=origin,
+                client=("127.0.0.1", 12345),
+            ) as client:
+                self.assertEqual(
+                    client.get("/api/v2/runtime").status_code,
+                    403,
+                )
+
     def test_config_deny_by_default(self):
         for settings in (
             {"VILLAZ_API_V2_PRD":"0"}, {"VILLAZ_ENV":"dev"},

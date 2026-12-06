@@ -29,6 +29,8 @@ COOKIE = "__Host-villaz_v2_session"
 
 class SecurityAcceptanceTests(unittest.TestCase):
 
+    expected_runtime_schema = 6005
+
     setUp = base.KnowledgeApiV2Tests.setUp
     create_user = base.KnowledgeApiV2Tests.create_user
     new_client = base.KnowledgeApiV2Tests.new_client
@@ -502,6 +504,59 @@ class SecurityAcceptanceTests(unittest.TestCase):
                 )
 
                 routes.add(key)
+
+                # Metadados operacionais necessários antes
+                # do login. Exceção estritamente limitada:
+                # nenhuma informação de conhecimento,
+                # credencial ou identidade é retornada.
+                if relative == "/runtime":
+                    self.assertEqual(method, "GET")
+
+                    expected = {
+                        "environment": "dev",
+                        "schema_version": (
+                            self.expected_runtime_schema
+                        ),
+                    }
+
+                    for runtime_client in (
+                        anonymous, self.peer
+                    ):
+                        result = runtime_client.get(
+                            "/api/v2/runtime"
+                        )
+
+                        self.assertEqual(
+                            result.status_code,
+                            200,
+                            result.text,
+                        )
+
+                        self.assertEqual(
+                            result.json(),
+                            expected,
+                        )
+
+                        self.assertEqual(
+                            result.headers["cache-control"],
+                            "no-store",
+                        )
+
+                        self.assertNotIn(
+                            "www-authenticate",
+                            result.headers,
+                        )
+
+                    # Continua proibido acessar conteúdo
+                    # sem uma sessão válida.
+                    self.assertEqual(
+                        anonymous.get(
+                            "/api/v2/workspaces"
+                        ).status_code,
+                        401,
+                    )
+
+                    continue
 
                 values = {
                     "workspace_id": workspace,

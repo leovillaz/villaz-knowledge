@@ -15,6 +15,8 @@ from villaz_knowledge.api.knowledge_v2 import open_scope_database
 
 
 class FinalSchemaMixin:
+
+    expected_runtime_schema = 6
     def setUp(self):
         super().setUp()
         lifecycle.migrate_candidate(self.path)
