@@ -1,7 +1,11 @@
-import {
-  isTheme,
-  useTheme,
-} from './ThemeProvider'
+import PixelIcon, { type PixelIconName } from './PixelIcon'
+import { isTheme, THEMES, useTheme, type Theme } from './ThemeProvider'
+
+const options: Record<Theme, { label: string; icon: PixelIconName }> = {
+  'notebook-light': { label: 'Notebook Light', icon: 'light' },
+  'notebook-dark': { label: 'Notebook Dark', icon: 'dark' },
+  'villaz-cyber': { label: 'VillaZ Cyber', icon: 'cyber' },
+}
 
 export default function ThemeSwitcher() {
   const context = useTheme()
@@ -10,26 +14,18 @@ export default function ThemeSwitcher() {
 
   return (
     <label className="theme-switcher">
-      <span>Tema</span>
+      <PixelIcon name={options[context.theme].icon} />
       <select
         aria-label="Tema visual"
         value={context.theme}
         onChange={event => {
           const value = event.target.value
-          if (isTheme(value)) {
-            context.setTheme(value)
-          }
+          if (isTheme(value)) context.setTheme(value)
         }}
       >
-        <option value="notebook-light">
-          Notebook Light
-        </option>
-        <option value="notebook-dark">
-          Notebook Dark
-        </option>
-        <option value="villaz-cyber">
-          VillaZ Cyber
-        </option>
+        {THEMES.map(theme => (
+          <option key={theme} value={theme}>{options[theme].label}</option>
+        ))}
       </select>
     </label>
   )

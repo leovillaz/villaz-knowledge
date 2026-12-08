@@ -14,4 +14,14 @@
   --radius-small: 4px;
   --control-height: 36px;
   --transition-fast: 120ms;
+
+  --notebook-cyan: #22d3d1;
+  --notebook-blue: #4c8bd1;
+  --notebook-purple: #a855f7;
+  --shell-outline: color-mix(in srgb, var(--text) 64%, var(--border));
+  --shell-shadow: 2px 2px 0 var(--menu-shadow);
+}
+
+:root[data-theme="villaz-cyber"] {
+  --shell-outline: var(--border);
 }

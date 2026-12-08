@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import ThemeSwitcher from './design-system/ThemeSwitcher'
 import {
   useEffect,
@@ -7,9 +8,7 @@ import {
 } from 'react'
 
 import {
-  ShieldCheck,
   LogOut,
-  UserRound,
   Monitor,
   Folder,
   LockKeyhole,
@@ -286,7 +285,7 @@ export default function AccountShellV2({
           disabled={busy}
           onClick={onOpenAdmin}
         >
-          <ShieldCheck size={16}/>
+          <PixelIcon name="admin" size={16}/>
           Administração
         </button>
       )}
@@ -326,7 +325,7 @@ export default function AccountShellV2({
         {profile && (
           <section className="hud-panel">
             <header className="panel-heading">
-              <UserRound size={16}/> Meu perfil
+              <PixelIcon name="settings" size={16}/> Meu perfil
             </header>
 
             <div className="panel-body">
@@ -516,7 +515,7 @@ export default function AccountShellV2({
 
       <section className="hud-panel">
         <header className="panel-heading">
-          <ShieldCheck size={16}/> Confirmar identidade
+          <PixelIcon name="security" size={16}/> Confirmar identidade
         </header>
         <div className="panel-body">
           <form className="identity-form-v2"
@@ -535,7 +534,7 @@ export default function AccountShellV2({
       </section>
 
       <footer className="identity-footer-v2">
-        <ShieldCheck size={16}/>
+        <PixelIcon name="security" size={16}/>
         <span>Identidade individual · API v2</span>
       </footer>
     </main>

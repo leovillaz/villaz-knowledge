@@ -1,10 +1,10 @@
 .theme-switcher {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
   min-width: 0;
-  color: var(--muted);
+  color: var(--highlight);
   font-size: 12px;
 }
 
@@ -17,6 +17,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-small);
   font: inherit;
+  font-weight: 700;
 }
 
 select:focus-visible,
@@ -27,10 +28,6 @@ textarea:focus-visible {
 
 .login-panel > .theme-switcher {
   justify-self: end;
-}
-
-.topbar {
-  flex-wrap: wrap;
 }
 
 dialog.hud-panel {
@@ -45,4 +42,14 @@ dialog.hud-panel::backdrop {
   .theme-switcher select {
     max-width: 170px;
   }
+}
+
+.identity-confirmation { width: min(460px, 92vw); max-height: 90vh; overflow: auto; padding: 0; }
+
+.identity-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
 }

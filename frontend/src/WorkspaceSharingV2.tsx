@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import ThemeSwitcher from './design-system/ThemeSwitcher'
 import {
   useEffect,
@@ -8,7 +9,6 @@ import {
 
 import {
   ArrowLeft,
-  Users,
 } from 'lucide-react'
 
 import {
@@ -116,7 +116,7 @@ export default function WorkspaceSharingV2({
         <ThemeSwitcher />
         <div>
           <h2>
-            <Users size={20}/> Compartilhamento
+            <PixelIcon name="users" size={20}/> Compartilhamento
           </h2>
 
           <p className="muted small">
@@ -487,7 +487,7 @@ function MembersPanel({
 
       <section className="hud-panel">
         <header className="panel-heading">
-          <Users size={16}/> Membros
+          <PixelIcon name="users" size={16}/> Membros
         </header>
 
         <div className="panel-body">

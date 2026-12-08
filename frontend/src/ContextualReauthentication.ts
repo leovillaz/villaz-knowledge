@@ -10,7 +10,7 @@ export function confirmIdentity(client: IdentityClient, signal: AbortSignal): Pr
   if (signal.aborted || !client.active) return Promise.reject(new StaleIdentityError())
   return new Promise((resolve, reject) => {
     const dialog = document.createElement('dialog')
-    dialog.className = 'hud-panel contextual-auth-v2'
+    dialog.className = 'hud-panel identity-confirmation'
     dialog.setAttribute('aria-label', 'Confirmar identidade')
     dialog.innerHTML = `<header class="panel-heading">Confirmar identidade</header>
       <form class="identity-form-v2 panel-body">

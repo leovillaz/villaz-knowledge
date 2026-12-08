@@ -238,7 +238,7 @@ def fixed_search(page):
     expect(page.get_by_role("menuitem", name="Reativar")).to_have_count(0)
     expect(page.locator(".project-card strong")).to_have_text(["Alfa arquivado", "Zeta ativo"])
 
-    page.get_by_role("button", name="Páginas", exact=True).click()
+    page.get_by_role("button", name="Início", exact=True).click()
     menu(page.locator(".page-header"), "Ações da página Página sintética", "Gerenciar conversas de origem")
     search(page, "Café")
     picker = page.get_by_role("combobox", name="Conversa para vincular")
@@ -434,7 +434,7 @@ def fixed_trash(page):
 
 
 def fixed_workspaces(page):
-    nav = page.get_by_role("navigation", name="Workspaces")
+    nav = page.get_by_role("complementary", name="Navegação do Notebook")
     page.get_by_role("button", name="Criar workspace").click()
     modal = page.get_by_role("dialog")
     modal.get_by_label("Nome do workspace").fill("Destino")
@@ -451,7 +451,8 @@ def fixed_workspaces(page):
     menu(page, "Ações do workspace Destino", "Renomear")
     modal.get_by_label("Novo nome").fill("Destino renomeado")
     modal.get_by_role("button", name="Renomear workspace").click()
-    expect(nav.get_by_role("button", name="Destino renomeado", exact=True)).to_be_visible()
+    expect(nav.get_by_role("combobox", name="Workspace")
+           .locator("option:checked")).to_have_text("Destino renomeado")
     expect(page.locator(".breadcrumbs")).to_contain_text("Destino renomeado")
     menu(page, "Ações do workspace Destino renomeado", "Excluir workspace vazio")
     expect(modal.get_by_role("button", name="Excluir workspace vazio")).to_be_disabled()

@@ -12,6 +12,7 @@ import Authentication from './AuthenticationEntry'
 import './design-system/tokens.css'
 import './styles.css'
 import './design-system/components.css'
+import './design-system/shell.css'
 import {
   ThemeProvider,
   applyTheme,

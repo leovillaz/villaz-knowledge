@@ -1,7 +1,7 @@
 import { useKnowledgeApi } from './KnowledgeContext'
 import {
   useEffect, useRef, useState,
-  type FormEvent, type ReactNode,
+  type FormEvent,
 } from 'react'
 
 import {
@@ -55,7 +55,6 @@ type ProjectDetail = {
 
 type Props = {
   active: boolean
-  navigation: ReactNode
   view: 'projects' | 'conversations'
   initialConversation: string
   workspaces: Workspace[]
@@ -314,7 +313,6 @@ export default function Library(props: Props) {
       {feedback && <p role="status" className="success">{feedback}</p>}
 
       <header className="library-heading">
-        {props.navigation}
         {props.view === 'projects'
           ? <FolderKanban size={30} />
           : <MessageSquare size={30} />}

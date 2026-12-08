@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import ThemeSwitcher from './design-system/ThemeSwitcher'
 import {
   useEffect,
@@ -8,8 +9,6 @@ import {
 
 import {
   ArrowLeft,
-  ShieldCheck,
-  Users,
   Monitor,
   ClipboardList,
   RefreshCw,
@@ -477,7 +476,7 @@ function Administration({
         <div>
           <h2>Administration Center</h2>
           <p className="muted small">
-            <ShieldCheck size={15}/>
+            <PixelIcon name="security" size={15}/>
             {' '}{client.session.username}
             {' · Administrator'}
           </p>
@@ -510,7 +509,7 @@ function Administration({
           disabled={busy}
           onClick={() => navigate('users')}
         >
-          <Users size={16}/> Usuários
+          <PixelIcon name="users" size={16}/> Usuários
         </button>
 
         <button
@@ -899,7 +898,7 @@ function Administration({
       )}
 
       <footer className="identity-footer-v2">
-        <ShieldCheck size={16}/>
+        <PixelIcon name="security" size={16}/>
         <span>
           VILLAZ ADMINISTRATION · API V2 · DEV
         </span>

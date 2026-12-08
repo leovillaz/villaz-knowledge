@@ -9,17 +9,10 @@ export function confirmRevisionIdentity(
   return new Promise((resolve, reject) => {
     const dialog = document.createElement('dialog')
 
-    dialog.className = 'hud-panel'
+    dialog.className = 'hud-panel identity-confirmation'
     dialog.setAttribute(
       'aria-label', 'Confirmar restauração'
     )
-
-    Object.assign(dialog.style, {
-      width: 'min(460px, 92vw)',
-      padding: '0',
-      maxHeight: '90vh',
-      overflow: 'auto',
-    })
 
     dialog.innerHTML = `
       <header class="panel-heading">
@@ -51,12 +44,7 @@ export function confirmRevisionIdentity(
            role="alert"
            hidden></p>
 
-        <div style="
-          display:flex;
-          justify-content:flex-end;
-          gap:8px;
-          margin-top:16px;
-        ">
+        <div class="identity-dialog-actions">
           <button type="button"
                   class="hud-button"
                   data-cancel>

@@ -66,3 +66,11 @@ relacionamentos e segurança. Incluem concorrência com dois clientes e
 conexões SQLite independentes, correlação de auditoria, rehash e retenção
 em cópia. O roteiro legado de Chromium permanece v1; a homologação real v2
 exige perfis independentes e um ambiente descartável, não a instância PRD.
+
+## VillaZ Notebook no frontend
+
+O shell autenticado fica em `frontend/src/design-system/ApplicationShell.tsx` e recebe a navegação, a pesquisa e as ações já coordenadas por `App.tsx`. Os menus de workspace e página aplicam as permissões existentes. A barra inferior usa os metadados de `RuntimeMetadata` na API v2 e os da sessão na API v1.
+
+O seletor nativo aplica Notebook Light, Notebook Dark ou VillaZ Cyber sem remontar a tela e persiste a preferência em `villaz.knowledge.theme`. Os ícones locais de `PixelIcon.tsx` usam uma grade de 16 × 16 e herdam a cor do controle. Os nomes acessíveis pertencem aos controles e rótulos que acompanham os ícones.
+
+Ao validar o shell no navegador, use uma fixture sintética e confira os três temas em desktop e em largura reduzida. Percorra por teclado o seletor de temas, o atalho Ctrl/⌘+K, a abertura e o fechamento da navegação e os menus de página e workspace.

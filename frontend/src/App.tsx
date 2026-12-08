@@ -1,12 +1,12 @@
-import ThemeSwitcher from './design-system/ThemeSwitcher'
+import ApplicationShell, { NotebookHeader, NotebookStatus } from './design-system/ApplicationShell'
+import PixelIcon from './design-system/PixelIcon'
+import { useRuntime } from './RuntimeMetadata'
 import { KnowledgeScope } from './KnowledgeContext'
 import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Activity, BookOpen, ChevronDown, ChevronRight,
-  FileText, Folder, History, Layers, Link2,
-  MessageSquare, Search, ShieldCheck, Tag,
-  ArrowUpRight, AlertCircle, Menu, X, LogOut, Trash2,
+  Activity, BookOpen, ChevronRight,
+  ArrowUpRight, AlertCircle, X,
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -18,8 +18,6 @@ import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
 import { WorkspaceTrashDialog } from './ContentLifecycle'
 import Library from './Library'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
-import { FolderKanban } from 'lucide-react'
-import { Plus } from 'lucide-react'
 
 import {
   ApiError,
@@ -37,14 +35,16 @@ import {
 function Panel({
   title,
   icon,
+  className,
   children,
 }: {
   title: string
   icon?: ReactNode
+  className?: string
   children: ReactNode
 }) {
   return (
-    <section className="hud-panel">
+    <section className={className ? `hud-panel ${className}` : "hud-panel"}>
       <header className="panel-heading">
         {icon}
         <span>{title}</span>
@@ -96,23 +96,24 @@ function Tree({
               {hasChildren && !matching ? (
                 <button
                   className="tree-toggle"
-                  aria-label={open ? 'Recolher' : 'Expandir'}
+                  aria-label={`${open ? 'Recolher' : 'Expandir'} ${node.title}`}
                   aria-expanded={open}
                   onClick={() => setCollapsed(old =>
                     open ? [...old, node.id] : old.filter(id => id !== node.id)
                   )}
                 >
-                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <PixelIcon name={open ? "expand" : "expandRight"} size={14} />
                 </button>
               ) : <span className="tree-spacer" />}
 
               <button
                 className="tree-label"
+                aria-current={selected === node.id ? 'page' : undefined}
                 disabled={selectionDisabled}
                 onClick={() => onSelect(node.id)}
                 title={node.title}
               >
-                <FileText size={15} />
+                <PixelIcon name="page" size={15} />
                 <span>{node.title}</span>
               </button>
               {renderMenu(node)}
@@ -185,6 +186,7 @@ export default function App({
 }) {
   const active = session !== null
   const { api, request, v2 } = useKnowledgeApi()
+  const runtime = useRuntime()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspace, setWorkspace] = useState('')
   const [pages, setPages] = useState<PageNode[]>([])
@@ -208,7 +210,8 @@ export default function App({
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [sidebar, setSidebar] = useState(false)
-  const [logoFailed, setLogoFailed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<DraftState>({ dirty: false, saving: false })
   const [view, setView] =
@@ -576,10 +579,10 @@ export default function App({
   useEffect(() => {
     if (!active) return
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        document.getElementById('global-search')?.focus()
-      }
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey)
+        || event.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      document.getElementById('global-search')?.focus()
     }
 
     window.addEventListener('keydown', shortcut)
@@ -599,8 +602,6 @@ export default function App({
   const canOwn = !v2 ||
     currentWorkspace?.role === 'owner'
 
-  const environment = session?.environment.toUpperCase() || 'OFFLINE'
-
   const mobileMenu = (
     <button
       ref={menuButton}
@@ -608,9 +609,9 @@ export default function App({
       aria-label="Alternar navegação"
       aria-expanded={sidebar}
       aria-controls="app-sidebar"
-      onClick={() => setSidebar(!sidebar)}
+      onClick={() => setSidebar(open => !open)}
     >
-      {sidebar ? <X size={20} /> : <Menu size={20} />}
+      {sidebar ? <X size={18} /> : <PixelIcon name="sidebar" size={18} />}
     </button>
   )
 
@@ -618,8 +619,6 @@ export default function App({
 
   return (
     <KnowledgeScope workspace={currentWorkspace}>
-    <div className="app-shell">
-
       {managing && (
         <ManageDialog
           active={active}
@@ -724,253 +723,205 @@ export default function App({
         />
       )}
 
-      <aside id="app-sidebar" className={`sidebar ${sidebar ? 'sidebar-open' : ''}`}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && sidebar) {
-            setSidebar(false)
-            menuButton.current?.focus()
-          }
-        }}>
-        <div className="sidebar-content">
-        <div className="brand">
-          {!logoFailed && (
-            <img
-              src="/branding/villaz-logo.png"
-              alt="Logo oficial VillaZ"
-              onError={() => setLogoFailed(true)}
-            />
-          )}
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
-        <div className="hud-divider" />
-
-        <div className="section-label">NAVEGAÇÃO</div>
-
-        <nav className="workspace-list">
-          <button
-            className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
-            disabled={navigationBusy}
-            onClick={() => changeView('pages')}
-          >
-            <BookOpen size={17} /> Páginas
-          </button>
-
-          <button
-            className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
-            disabled={navigationBusy}
-            onClick={() => changeView('projects')}
-          >
-            <FolderKanban size={17} /> Projetos
-          </button>
-
-          <button
-            className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
-            disabled={navigationBusy}
-            onClick={() => changeView('conversations')}
-          >
-            <MessageSquare size={17} /> Conversas
-          </button>
-
-          <button
-            className="workspace-item"
-            disabled={pageBusy || !active || !workspace || !canEdit}
-            title={`Lixeira: ${workspaceName}`}
-            onClick={() => {
-              setView('pages')
-              setSidebar(false)
-              setManaging('trash')
-            }}
-          >
-            <Trash2 size={17} /> Lixeira
-          </button>
-        </nav>
-
-        <div className="hud-divider" />
-
-        <div className="section-label">
-          <Layers size={15} /> WORKSPACES
-          <button
-            className="section-add"
-            aria-label="Criar workspace"
-            title="Criar workspace"
-            disabled={pageBusy || !session}
-            onClick={() => setCreating({ kind: 'workspace' })}
-          >
-            <Plus size={17} />
-          </button>
-        </div>
-
-        <nav className="workspace-list" aria-label="Workspaces">
-          {workspaces.map(w => (
-            <div className="context-row" key={w.id}>
-              <button className={`workspace-item ${workspace === w.id ? 'active' : ''}`}
-                disabled={navigationBusy} onClick={() => openWorkspace(w.id)}>
-                <Folder size={17} />
-                <span>{w.name}{v2 && (
-                  <small className="muted"> · {w.role}</small>
-                )}</span>
+      <ApplicationShell
+        collapsed={sidebarCollapsed}
+        header={
+          <NotebookHeader
+            navigation={<>
+              <button type="button" className="desktop-menu"
+                aria-label={sidebarCollapsed ? 'Expandir navegação' : 'Recolher navegação'}
+                aria-expanded={!sidebarCollapsed} aria-controls="app-sidebar"
+                onClick={() => setSidebarCollapsed(value => !value)}>
+                <PixelIcon name="sidebar" size={18} />
               </button>
-              {workspaceMenu(w)}
-            </div>
-          ))}
-        </nav>
-        {v2 && <button className="hud-button" disabled={!active || pageBusy}
-          onClick={() => setShowWorkspaceTrash(true)}>Workspaces excluídos</button>}
-
-        <div className="hud-divider" />
-
-        <div className="section-label">
-          <BookOpen size={15} /> PÁGINAS
-          <button
-            className="section-add"
-            aria-label="Criar página"
-            title="Criar página ou subpágina"
-            disabled={pageBusy || !workspace || loading || !canEdit}
-            onClick={() => setCreating({ kind: 'page' })}
-          >
-            <Plus size={17} />
-          </button>
-        </div>
-
-        {(workspaceTags.length > 0 || tagIds.length > 0) && (
-          <div className="page-tag-filters">
-            <select aria-label="Filtrar páginas por tag" className="manage-select"
-              value={tagToAdd} disabled={editing || tagIds.length === 50}
-              onChange={event => setTagToAdd(event.target.value)}>
-              <option value="">Selecionar tag</option>
-              {workspaceTags.filter(tag => !tagIds.includes(tag.id)).map(tag =>
-                <option key={tag.id} value={tag.id}>{tag.name}</option>
-              )}
-            </select>
-            <button className="hud-button" disabled={editing || !tagToAdd || tagIds.length === 50}
-              onClick={() => {
-                setTagIds(current => [...current, tagToAdd])
-                setTagToAdd('')
-              }}>Adicionar filtro</button>
-            {tagIds.length > 0 && (
-              <div className="tag-list">
-                {workspaceTags.filter(tag => tagIds.includes(tag.id)).map(tag => (
-                  <button className="tag" key={tag.id} aria-label={`Remover filtro ${tag.name}`}
-                    disabled={editing} onClick={() => setTagIds(current => current.filter(id => id !== tag.id))}>
-                    {tag.name} <X size={12} />
+              {mobileMenu}
+            </>}
+            query={query}
+            onQueryChange={setQuery}
+            identityName={identityName}
+            onAccount={onAccount ? () => {
+              if (!navigationBusy && confirmLeavingDraft()) onAccount()
+            } : undefined}
+            onLogout={() => {
+              const confirmed = v2 ? confirmLeavingDraft()
+                : !editing || window.confirm('Sair e descartar alterações não salvas?')
+              if (confirmed) onLogout()
+            }}
+            accountDisabled={navigationBusy}
+            logoutDisabled={v2 && draft.saving}
+            loggingOut={loggingOut}
+          />
+        }
+        status={<NotebookStatus apiVersion={v2 ? 2 : 1}
+          environment={(v2 ? runtime : session)?.environment}
+          schemaVersion={(v2 ? runtime : session)?.schema_version}
+          workspace={currentWorkspace?.name} />}
+        sidebar={
+          <aside id="app-sidebar" aria-label="Navegação do Notebook"
+            className={`sidebar ${sidebar ? 'sidebar-open' : ''}`}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && sidebar) {
+                setSidebar(false)
+                menuButton.current?.focus()
+              }
+            }}>
+            <div className="sidebar-content">
+              <div className="sidebar-workspaces">
+                <label className="sidebar-workspace-label" htmlFor="notebook-workspace">Workspace</label>
+                <div className="sidebar-workspace-selector">
+                  <div className="sidebar-workspace-select">
+                    <PixelIcon name="workspace" />
+                    <select id="notebook-workspace" value={workspace} onChange={event => openWorkspace(event.target.value)}
+                      disabled={navigationBusy || !workspaces.length}>
+                      {!workspace && <option value="">Nenhum workspace</option>}
+                      {workspaces.map(item => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {currentWorkspace && workspaceMenu(currentWorkspace)}
+                  <button type="button" className="section-add"
+                    aria-label="Criar workspace" title="Criar workspace" disabled={pageBusy || !session}
+                    onClick={() => setCreating({ kind: 'workspace' })}>
+                    <PixelIcon name="add" />
                   </button>
-                ))}
-                <button className="hud-button" disabled={editing} onClick={() => setTagIds([])}>Limpar filtros</button>
+                </div>
               </div>
-            )}
-          </div>
-        )}
-        {(tagError || filterError) && (
-          <p className="muted small" role="alert">
-            {tagError || filterError}{' '}
-            <button className="text-button" onClick={() => setTagRefresh(old => old + 1)}>Tentar novamente</button>
-          </p>
-        )}
-        <nav className="tree" aria-label="Árvore de páginas">
-          {(tagIds.length === 0 || matching) && (
-            <Tree
-              key={workspace}
-              nodes={matching ? withAncestors(pages, matching) : pages}
-              selected={selected}
-              onSelect={selectPage}
-              selectionDisabled={restoring || (v2 && draft.saving)}
-              matching={matching}
-              renderMenu={pageMenu}
-            />
-          )}
-          {!!tagIds.length && !matching && !filterError && (
-            <p className="muted small" role="status">Filtrando páginas…</p>
-          )}
-          {matching?.size === 0 && (
-            <p className="muted small" role="status">Nenhuma página corresponde aos filtros.</p>
-          )}
-          {!tagIds.length && !pages.length && !loading && (
-            <p className="muted small">Nenhuma página neste workspace.</p>
-          )}
-        </nav>
-        </div>
 
-        <footer className="sidebar-footer">
-          {identityName && (
-            <div className="muted small">{identityName}</div>
-          )}
-          {onAccount && (
-            <button className="hud-button" disabled={navigationBusy} onClick={() => {
-              if (confirmLeavingDraft()) onAccount()
-            }}>Minha conta</button>
-          )}
-          <div className="system-status">
-            <Activity size={16} />
-            {session ? 'API CONECTADA' : 'API INDISPONÍVEL'}
-          </div>
-          <div className="muted small">LOCAL-FIRST // SQLite {session?.schema_version || '—'}</div>
-          <div className="environment">{environment}</div>
-          <button className="hud-button" disabled={loggingOut || (v2 && draft.saving)} onClick={() => {
-            const confirmed = v2 ? confirmLeavingDraft()
-              : !editing || window.confirm('Sair e descartar alterações não salvas?')
-            if (confirmed) onLogout()
-          }}>
-            <LogOut size={15} /> {loggingOut ? 'Saindo…' : 'Sair'}
-          </button>
-        </footer>
-      </aside>
+              <nav className="workspace-list" aria-label="Funcionalidades">
+                <button
+                  className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
+                  aria-current={view === 'pages' ? 'page' : undefined}
+                  disabled={navigationBusy}
+                  onClick={() => changeView('pages')}
+                >
+                  <PixelIcon name="home" size={17} /> Início
+                </button>
 
-      <main className="main-area">
+                <button type="button" className="workspace-item"
+                  onClick={() => document.getElementById('global-search')?.focus()}>
+                  <PixelIcon name="search" size={17} /> Pesquisa
+                </button>
+
+                <button
+                  className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
+                  aria-current={view === 'conversations' ? 'page' : undefined}
+                  disabled={navigationBusy}
+                  onClick={() => changeView('conversations')}
+                >
+                  <PixelIcon name="conversation" size={17} /> Conversas
+                </button>
+
+                <button
+                  className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
+                  aria-current={view === 'projects' ? 'page' : undefined}
+                  disabled={navigationBusy}
+                  onClick={() => changeView('projects')}
+                >
+                  <PixelIcon name="projects" size={17} /> Projetos
+                </button>
+
+              </nav>
+
+              <div className="sidebar-divider" />
+
+              <div className="section-label">
+                <PixelIcon name="page" size={15} /> PÁGINAS
+                <button
+                  className="section-add"
+                  aria-label="Criar página"
+                  title="Criar página ou subpágina"
+                  disabled={pageBusy || !workspace || loading || !canEdit}
+                  onClick={() => setCreating({ kind: 'page' })}
+                >
+                  <PixelIcon name="add" size={17} />
+                </button>
+              </div>
+
+              {(workspaceTags.length > 0 || tagIds.length > 0) && (
+                <div className="page-tag-filters">
+                  <select aria-label="Filtrar páginas por tag" className="manage-select"
+                    value={tagToAdd} disabled={editing || tagIds.length === 50}
+                    onChange={event => setTagToAdd(event.target.value)}>
+                    <option value="">Selecionar tag</option>
+                    {workspaceTags.filter(tag => !tagIds.includes(tag.id)).map(tag =>
+                      <option key={tag.id} value={tag.id}>{tag.name}</option>
+                    )}
+                  </select>
+                  <button className="hud-button" disabled={editing || !tagToAdd || tagIds.length === 50}
+                    onClick={() => {
+                      setTagIds(current => [...current, tagToAdd])
+                      setTagToAdd('')
+                    }}>Adicionar filtro</button>
+                  {tagIds.length > 0 && (
+                    <div className="tag-list">
+                      {workspaceTags.filter(tag => tagIds.includes(tag.id)).map(tag => (
+                        <button className="tag" key={tag.id} aria-label={`Remover filtro ${tag.name}`}
+                          disabled={editing} onClick={() => setTagIds(current => current.filter(id => id !== tag.id))}>
+                          {tag.name} <X size={12} />
+                        </button>
+                      ))}
+                      <button className="hud-button" disabled={editing} onClick={() => setTagIds([])}>Limpar filtros</button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {(tagError || filterError) && (
+                <p className="muted small" role="alert">
+                  {tagError || filterError}{' '}
+                  <button className="text-button" onClick={() => setTagRefresh(old => old + 1)}>Tentar novamente</button>
+                </p>
+              )}
+              <nav className="tree" aria-label="Árvore de páginas">
+                {(tagIds.length === 0 || matching) && (
+                  <Tree
+                    key={workspace}
+                    nodes={matching ? withAncestors(pages, matching) : pages}
+                    selected={selected}
+                    onSelect={selectPage}
+                    selectionDisabled={restoring || (v2 && draft.saving)}
+                    matching={matching}
+                    renderMenu={pageMenu}
+                  />
+                )}
+                {!!tagIds.length && !matching && !filterError && (
+                  <p className="muted small" role="status">Filtrando páginas…</p>
+                )}
+                {matching?.size === 0 && (
+                  <p className="muted small" role="status">Nenhuma página corresponde aos filtros.</p>
+                )}
+                {!tagIds.length && !pages.length && !loading && (
+                  <p className="muted small">Nenhuma página neste workspace.</p>
+                )}
+              </nav>
+              <div className="sidebar-trash">
+                <button
+                  className="workspace-item"
+                  disabled={pageBusy || !active || !workspace || !canEdit}
+                  title={`Lixeira: ${workspaceName}`}
+                  onClick={() => {
+                    setView('pages')
+                    setSidebar(false)
+                    setManaging('trash')
+                  }}
+                >
+                  <PixelIcon name="trash" size={17} /> Lixeira
+                </button>
+                {v2 && (
+                  <button type="button" className="workspace-item" disabled={!active || pageBusy}
+                    onClick={() => setShowWorkspaceTrash(true)}>
+                    <PixelIcon name="trash" size={17} /> Workspaces excluídos
+                  </button>
+                )}
+              </div>
+            </div>
+          </aside>
+        }
+      >
         {active && logoutError && <div className="error-panel" role="alert">{logoutError}</div>}
 
-        {view !== 'pages' ? (
-          <Library
-            key={`${view}-${conversationToOpen}-${v2 ? workspace : ''}`}
-            active={active}
-            view={view}
-            navigation={mobileMenu}
-            initialConversation={conversationToOpen}
-            workspaces={v2
-              ? workspaces.filter(item => item.id === workspace)
-              : workspaces}
-            onOpenConversation={openConversation}
-            onOpenPage={(ws, id) => {
-              setPageToOpen(id)
-              setWorkspace(ws)
-              setView('pages')
-            }}
-          />
-        ) : (
-          <>
-
-        <header className="topbar">
-          <ThemeSwitcher />
-
-          {mobileMenu}
-
-          <div className="search-box">
-            <Search size={19} />
-            <input
-              id="global-search"
-              aria-label="Pesquisar páginas no workspace"
-              placeholder="Pesquisar neste workspace..."
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-            />
-            {query ? (
-              <button aria-label="Limpar pesquisa" onClick={() => setQuery('')}>
-                <X size={16} />
-              </button>
-            ) : <kbd>CTRL K</kbd>}
-          </div>
-
-          <span className={`status-pill ${session ? 'online' : ''}`}>
-            <span className="status-dot" /> {environment}
-          </span>
-
-        </header>
-
         {query.trim() && (
-          <Panel title="RESULTADOS DA PESQUISA" icon={<Search size={16} />}>
+          <Panel title="RESULTADOS DA PESQUISA" icon={<PixelIcon name="search" size={16} />} className="notebook-search-results">
             {searching && <p className="muted">Pesquisando...</p>}
             {searchError && <p role="alert">{searchError}</p>}
             {!searching && !searchError && !results.length && (
@@ -991,6 +942,25 @@ export default function App({
             ))}
           </Panel>
         )}
+
+        {view !== 'pages' ? (
+          <Library
+            key={`${view}-${conversationToOpen}-${v2 ? workspace : ''}`}
+            active={active}
+            view={view}
+            initialConversation={conversationToOpen}
+            workspaces={v2
+              ? workspaces.filter(item => item.id === workspace)
+              : workspaces}
+            onOpenConversation={openConversation}
+            onOpenPage={(ws, id) => {
+              setPageToOpen(id)
+              setWorkspace(ws)
+              setView('pages')
+            }}
+          />
+        ) : (
+          <>
 
         {error && (
           <div className="error-panel" role="alert">
@@ -1015,7 +985,7 @@ export default function App({
                 disabled={!active || Boolean(workspace && !canEdit)}
                 onClick={() => setCreating(
                 workspace ? { kind: 'page', root: true } : { kind: 'workspace' }
-              )}><Plus size={16} /> {workspace ? 'Criar página' : 'Criar workspace'}</button>
+              )}><PixelIcon name="add" size={16} /> {workspace ? 'Criar página' : 'Criar workspace'}</button>
               {workspace && canOwn && workspaces.filter(
                 item => !v2 || item.role === 'owner'
               ).length > 1 && (
@@ -1034,7 +1004,7 @@ export default function App({
           <>
             <section className="page-header">
               <div className="breadcrumbs">
-                <Folder size={15} />
+                <PixelIcon name="workspace" size={15} />
                 {workspaceName}
                 <ChevronRight size={14} />
                 {page.title}
@@ -1042,7 +1012,7 @@ export default function App({
               </div>
 
               <div className="page-title">
-                <div className="page-icon"><FileText size={29} /></div>
+                <div className="page-icon"><PixelIcon name="page" size={29} /></div>
                 <div>
                   <h1>{page.title}</h1>
                   <span className="muted">KNOWLEDGE NODE // REV {page.revision}</span>
@@ -1053,10 +1023,9 @@ export default function App({
                 {tags.map(t => <span className="tag" key={t.id}># {t.name}</span>)}
               </div>
 
-              <div className="hud-divider" />
             </section>
 
-            <div className="content-grid">
+            <div className={`content-grid notebook-reading${inspectorOpen ? '' : ' inspector-collapsed'}`}>
               {editing ? (
                 <Editor
                   key={selected}
@@ -1106,12 +1075,20 @@ export default function App({
                 <MarkdownContent content={revision?.content ?? page.content} />
 
                 <footer className="document-footer">
-                  <ShieldCheck size={15} /> MODO LEITURA
+                  <PixelIcon name="security" size={15} /> MODO LEITURA
                 </footer>
               </section>
               )}
 
-              <aside className="inspector">
+              <div className="notebook-inspector">
+                <button type="button" className="notebook-inspector-toggle hud-button"
+                  aria-label={inspectorOpen ? 'Recolher contexto da página' : 'Expandir contexto da página'}
+                  aria-expanded={inspectorOpen} aria-controls="notebook-page-context"
+                  onClick={() => setInspectorOpen(value => !value)}>
+                  <PixelIcon name={inspectorOpen ? "expand" : "expandRight"} />
+                </button>
+                <aside className="inspector" id="notebook-page-context"
+                  aria-label="Contexto da página" hidden={!inspectorOpen}>
 
                 <Panel title="INFORMAÇÕES" icon={<Activity size={16} />}>
                   <div className="metadata">
@@ -1121,7 +1098,7 @@ export default function App({
                   </div>
                 </Panel>
 
-                <Panel title="TAGS" icon={<Tag size={16} />}>
+                <Panel title="TAGS" icon={<PixelIcon name="tag" size={16} />}>
                   <div className="tag-list">
                     {tags.length
                       ? tags.map(t => <span className="tag" key={t.id}># {t.name}</span>)
@@ -1129,23 +1106,23 @@ export default function App({
                   </div>
                 </Panel>
 
-                <Panel title="REFERÊNCIAS" icon={<Link2 size={16} />}>
+                <Panel title="REFERÊNCIAS" icon={<PixelIcon name="reference" size={16} />}>
                   {relations.references.length ? relations.references.map(r => (
                     <button className="linked-item" key={r.id} disabled={restoring} onClick={() => selectPage(r.id)}>
-                      <FileText size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
+                      <PixelIcon name="page" size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
                     </button>
                   )) : <p className="muted">Nenhuma referência.</p>}
                 </Panel>
 
-                <Panel title="BACKLINKS" icon={<Link2 size={16} />}>
+                <Panel title="BACKLINKS" icon={<PixelIcon name="reference" size={16} />}>
                   {relations.backlinks.length ? relations.backlinks.map(r => (
                     <button className="linked-item" key={r.id} disabled={restoring} onClick={() => selectPage(r.id)}>
-                      <FileText size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
+                      <PixelIcon name="page" size={15} /> <span>{r.title}</span> <ArrowUpRight size={13} />
                     </button>
                   )) : <p className="muted">Nenhum backlink.</p>}
                 </Panel>
 
-                <Panel title="CONVERSAS DE ORIGEM" icon={<MessageSquare size={16} />}>
+                <Panel title="CONVERSAS DE ORIGEM" icon={<PixelIcon name="conversation" size={16} />}>
                   {sources.length ? sources.map(s => (
                     <button
                       key={s.id}
@@ -1153,14 +1130,14 @@ export default function App({
                       disabled={navigationBusy}
                       onClick={() => openConversation(s.id)}
                     >
-                      <MessageSquare size={14} />
+                      <PixelIcon name="conversation" size={14} />
                       <span>{s.title || 'Conversa sem título'}</span>
                       <ArrowUpRight size={13} />
                     </button>
                   )) : <p className="muted">Nenhuma conversa vinculada.</p>}
                 </Panel>
 
-                <Panel title="HISTÓRICO" icon={<History size={16} />}>
+                <Panel title="HISTÓRICO" icon={<PixelIcon name="history" size={16} />}>
                   {[...revisions].reverse().map(r => (
                     <button
                       className={`linked-item ${revision?.revision === r.revision ? 'active-revision' : ''}`}
@@ -1168,28 +1145,23 @@ export default function App({
                       disabled={pageBusy}
                       onClick={() => previewRevision(r)}
                     >
-                      <History size={15} />
+                      <PixelIcon name="history" size={15} />
                       <span>Revisão {r.revision}</span>
                       {r.revision === page.revision && <small>ATUAL</small>}
                     </button>
                   ))}
                 </Panel>
 
-              </aside>
+                </aside>
+              </div>
             </div>
           </>
         )}
 
-                  </>
+          </>
         )}
 
-        <footer className="main-footer">
-          VILLAZ KNOWLEDGE // CYBER HUD
-          <span>API {v2 ? 'V2' : 'V1'} · SCHEMA {session?.schema_version || '—'}</span>
-        </footer>
-
-      </main>
-    </div>
+      </ApplicationShell>
     </KnowledgeScope>
   )
 }

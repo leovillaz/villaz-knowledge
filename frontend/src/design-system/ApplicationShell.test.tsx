@@ -1,0 +1,180 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '../App'
+import { IdentityClient, type WorkspaceRole } from '../apiV2'
+import { KnowledgeIdentity } from '../KnowledgeContext'
+import { RuntimeProvider } from '../RuntimeMetadata'
+import { THEME_STORAGE_KEY, ThemeProvider } from './ThemeProvider'
+
+const root = { id: 'root', parent_id: null, title: 'Caderno sintético', position: 0 }
+const child = { id: 'child', parent_id: root.id, title: 'Subpágina sintética', position: 0 }
+
+function setup(role: WorkspaceRole, metadata: unknown = { environment: 'dev', schema_version: 6005 }) {
+  const workspace = { id: 'fixture', name: 'Principal', role, acl_version: 1 }
+  const identity = new IdentityClient({
+    principal_id: 'synthetic-user',
+    username: 'fixture',
+    display_name: 'Pessoa de teste',
+    global_role: 'member',
+    must_change_password: false,
+    absolute_expires: 9999999999,
+    idle_expires: 9999999999,
+    csrf_token: 'a'.repeat(64),
+  }, vi.fn())
+  const onLogout = vi.fn()
+  const onAccount = vi.fn()
+  const fetch = vi.fn(async (url: string) => {
+    const path = url.replace('/api/v2', '')
+    if (path === '/runtime') return Response.json(metadata)
+    if (path === '/workspaces') return Response.json([workspace])
+    if (path === '/workspaces/fixture/pages') return Response.json([root, child])
+    if (path === '/workspaces/fixture/tags' || path === '/workspaces/fixture/projects') {
+      return Response.json([])
+    }
+    if (path.startsWith('/workspaces/fixture/search?')) {
+      return Response.json({ items: [{ id: child.id, title: child.title, excerpt: 'Resultado sintético' }] })
+    }
+    const [, , id, collection] = path.split('/')
+    if (path.startsWith('/pages/') && [root.id, child.id].includes(id)) {
+      if (collection === 'references') return Response.json({ references: [], backlinks: [] })
+      if (collection === 'revisions') return Response.json({ document_id: id, items: [] })
+      if (collection === 'tags' || collection === 'conversations') return Response.json([])
+      if (!collection) {
+        const node = id === root.id ? root : child
+        return Response.json({
+          document_id: id, title: node.title, workspace_id: workspace.id,
+          parent_id: node.parent_id, content: 'Conteúdo sintético', status: 'active',
+          revision: 1, generation: 1, acl_version: 1, updated_at: 'synthetic',
+        })
+      }
+    }
+    return Response.json({ detail: 'Rota não prevista na fixture.' }, { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetch)
+
+  render(
+    <ThemeProvider>
+      <RuntimeProvider>
+        <KnowledgeIdentity client={identity}>
+          <App session={{ environment: 'indisponível', schema_version: 0, csrf_token: identity.session.csrf_token }}
+            onLogout={onLogout} loggingOut={false} logoutError=""
+            onAccount={onAccount} identityName={identity.session.display_name} />
+        </KnowledgeIdentity>
+      </RuntimeProvider>
+    </ThemeProvider>,
+  )
+
+  return { fetch, onAccount, onLogout, user: userEvent.setup() }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  window.localStorage.removeItem(THEME_STORAGE_KEY)
+  delete document.documentElement.dataset.theme
+})
+
+describe('Application Shell do Notebook', () => {
+  it('organiza os marcos da aplicação e exibe o runtime recebido', async () => {
+    const { onAccount, onLogout, user } = setup('owner')
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('VillaZ Knowledge')).toBeTruthy()
+    expect(within(header).getByText('Notebook')).toBeTruthy()
+    const account = within(header).getByRole('button', { name: 'Conta de Pessoa de teste' })
+    expect(screen.getByRole('search')).toBeTruthy()
+    await within(screen.getByRole('main')).findByRole('heading', { name: root.title })
+    const status = screen.getByRole('contentinfo', { name: 'Metadados da aplicação' })
+    expect(within(status).getByText('API v2')).toBeTruthy()
+    await within(status).findByText('Ambiente DEV')
+    expect(within(status).getByText('SQLite · Schema 6005')).toBeTruthy()
+    expect(within(status).getByText('Principal')).toBeTruthy()
+
+    account.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Minha conta' }))
+    await user.keyboard('{Enter}')
+    await user.click(account)
+    await user.click(screen.getByRole('menuitem', { name: 'Sair' }))
+    expect(onAccount).toHaveBeenCalledOnce()
+    expect(onLogout).toHaveBeenCalledOnce()
+  })
+
+  it('muda os três temas sem perder a página selecionada ou o rascunho', async () => {
+    const { fetch, user } = setup('owner')
+    const tree = screen.getByRole('navigation', { name: 'Árvore de páginas' })
+    await user.click(await within(tree).findByRole('button', { name: child.title }))
+    await screen.findByRole('heading', { name: child.title })
+    await user.click(screen.getByRole('button', { name: 'Editar página' }))
+    const editor = screen.getByRole('textbox', { name: 'Conteúdo Markdown' }) as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'Rascunho sintético' } })
+    const select = screen.getByRole('combobox', { name: 'Tema visual' }) as HTMLSelectElement
+    expect(Array.from(select.options, option => option.label)).toEqual([
+      'Notebook Light', 'Notebook Dark', 'VillaZ Cyber',
+    ])
+    expect(select.value).toBe('notebook-light')
+    const requests = fetch.mock.calls.length
+    for (const theme of ['notebook-dark', 'villaz-cyber', 'notebook-light']) {
+      await user.selectOptions(select, theme)
+      expect(document.documentElement.dataset.theme).toBe(theme)
+      expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe(theme)
+      expect(screen.getByRole('textbox', { name: 'Conteúdo Markdown' })).toBe(editor)
+      expect(editor.value).toBe('Rascunho sintético')
+      expect(within(tree).getByRole('button', { name: child.title }).getAttribute('aria-current')).toBe('page')
+    }
+    expect(fetch.mock.calls).toHaveLength(requests)
+  })
+
+  it('controla a navegação e a árvore com teclado e mantém a pesquisa nas abas existentes', async () => {
+    const { user } = setup('owner')
+    const desktop = screen.getByRole('button', { name: 'Recolher navegação' })
+    desktop.focus()
+    await user.keyboard('{Enter}')
+    expect(desktop.getAttribute('aria-expanded')).toBe('false')
+    await user.keyboard(' ')
+    expect(desktop.getAttribute('aria-expanded')).toBe('true')
+    const mobile = screen.getByRole('button', { name: 'Alternar navegação' })
+    await user.click(mobile)
+    expect(mobile.getAttribute('aria-expanded')).toBe('true')
+    const branch = await screen.findByRole('button', { name: `Recolher ${root.title}` })
+    branch.focus()
+    await user.keyboard('{Enter}')
+    expect(branch.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: child.title })).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(mobile.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(mobile)
+
+    await user.click(screen.getByRole('button', { name: 'Projetos' }))
+    await screen.findByRole('heading', { name: 'Projetos' })
+    await user.keyboard('{Control>}k{/Control}')
+    const search = screen.getByRole('searchbox', { name: 'Pesquisar páginas no workspace' })
+    expect(document.activeElement).toBe(search)
+    fireEvent.change(search, { target: { value: 'sintética' } })
+    await user.click(await screen.findByRole('button', { name: /Resultado sintético/ }))
+    await screen.findByRole('heading', { name: child.title })
+  })
+
+  it.each(['viewer', 'editor', 'owner'] as const)('preserva as ações permitidas para %s', async role => {
+    const { user } = setup(role, null)
+    await screen.findByRole('heading', { name: root.title })
+    const sidebar = screen.getByRole('complementary', { name: 'Navegação do Notebook' })
+    const create = within(sidebar).getByRole('button', { name: 'Criar página' }) as HTMLButtonElement
+    const trash = within(sidebar).getByRole('button', { name: 'Lixeira' }) as HTMLButtonElement
+    expect(create.disabled).toBe(role === 'viewer')
+    expect(trash.disabled).toBe(role === 'viewer')
+    expect(!!within(sidebar).queryByRole('button', { name: `Ações da página ${root.title}` })).toBe(role !== 'viewer')
+    const workspaceMenu = within(sidebar).queryByRole('button', { name: 'Ações do workspace Principal' })
+    expect(!!workspaceMenu).toBe(role !== 'viewer')
+    if (workspaceMenu) {
+      workspaceMenu.focus()
+      await user.keyboard('{ArrowDown}')
+      expect(!!screen.queryByRole('menuitem', { name: 'Renomear' })).toBe(role === 'owner')
+      expect(!!screen.queryByRole('menuitem', { name: 'Excluir workspace' })).toBe(role === 'owner')
+    }
+
+    const status = screen.getByRole('contentinfo', { name: 'Metadados da aplicação' })
+    expect(within(status).getByText('Metadados indisponíveis')).toBeTruthy()
+    expect(within(status).queryByText(/Ambiente DEV|SQLite/)).toBeNull()
+  })
+})

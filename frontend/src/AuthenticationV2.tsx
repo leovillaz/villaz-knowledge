@@ -1,4 +1,4 @@
-import ThemeSwitcher from './design-system/ThemeSwitcher'
+import { NotebookLoginBrand } from './design-system/ApplicationShell'
 import {
   useCallback,
   useEffect,
@@ -297,22 +297,10 @@ export default function AuthenticationV2() {
   return (
     <main className="login-screen">
       <section
-        className="hud-panel login-panel"
+        className="hud-panel login-panel notebook-login"
         aria-labelledby="login-title"
       >
-        <ThemeSwitcher />
-        <div className="brand">
-          <img
-            src="/branding/villaz-logo.png"
-            alt="Logo oficial VillaZ"
-          />
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
-        <div className="hud-divider"/>
+        <NotebookLoginBrand />
 
         <h1 id="login-title">
           {restricted

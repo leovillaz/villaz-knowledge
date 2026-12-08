@@ -129,8 +129,6 @@
 }
 
 /* CP06-C: compact audit and contextual identity confirmation */
-.contextual-auth-v2 { width: min(460px, 92vw); max-height: 90vh; overflow: auto; padding: 0; }
-.contextual-auth-v2::backdrop { background: var(--auth-backdrop); }
 .audit-panel-v2 { display: grid; gap: 14px; }
 .audit-filters-v2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; align-items: end; }
 .audit-filters-v2 label { display: grid; gap: 5px; min-width: 0; }
