@@ -16,7 +16,13 @@ export function NotebookLoginBrand() {
         <ThemeSwitcher />
       </header>
       <div className="notebook-login-brand">
-        <PixelIcon name="knowledge" size={68} />
+        <svg className="notebook-brain" viewBox="0 0 16 16" width="68" height="68"
+          aria-hidden="true" focusable="false">
+          <path className="brain-outline" d="M4 1h3v1h2V1h3v2h2v2h1v6h-1v2h-2v2H9v-1H7v1H4v-2H2v-2H1V5h1V3h2z" />
+          <path className="brain-cyan" d="M4 3h3v10H5v-2H3V6h1z" />
+          <path className="brain-blue" d="M9 3h3v3h1v5h-2v2H9z" />
+          <path className="brain-outline" d="M4 5h2v2H4z M3 8h2v1H3z M5 10h2v1H5z M10 4h2v1h-2z M9 6h2v2H9z M11 8h2v1h-2z M10 10h2v1h-2z" />
+        </svg>
         <strong>VillaZ Knowledge</strong>
         <span>Notebook</span>
       </div>
@@ -25,12 +31,11 @@ export function NotebookLoginBrand() {
 }
 
 export function NotebookHeader({
-  navigation, query, onQueryChange, identityName,
+  navigation, search, identityName,
   onAccount, onLogout, loggingOut, accountDisabled, logoutDisabled,
 }: {
-  navigation: ReactNode
-  query: string
-  onQueryChange: (value: string) => void
+  navigation?: ReactNode
+  search?: { query: string; onChange: (value: string) => void }
   identityName?: string
   onAccount?: () => void
   onLogout: () => void
@@ -43,7 +48,7 @@ export function NotebookHeader({
     .map(part => Array.from(part)[0]).join('').toLocaleUpperCase('pt-BR')
 
   return (
-    <header className="notebook-header">
+    <header className="notebook-header" aria-label="VillaZ Notebook">
       {navigation}
       <div className="notebook-brand">
         {logoFailed ? <PixelIcon name="knowledge" size={28} /> : (
@@ -55,7 +60,7 @@ export function NotebookHeader({
         </div>
         <NotebookMarkers />
       </div>
-      <div className="search-box notebook-search" role="search">
+      {search && <div className="search-box notebook-search" role="search">
         <PixelIcon name="search" />
         <input
           id="global-search"
@@ -63,15 +68,15 @@ export function NotebookHeader({
           aria-label="Pesquisar páginas no workspace"
           aria-keyshortcuts="Control+K Meta+K"
           placeholder="Pesquisar no conhecimento…"
-          value={query}
-          onChange={event => onQueryChange(event.target.value)}
+          value={search.query}
+          onChange={event => search.onChange(event.target.value)}
         />
-        {query ? (
-          <button type="button" aria-label="Limpar pesquisa" onClick={() => onQueryChange('')}>
+        {search.query ? (
+          <button type="button" aria-label="Limpar pesquisa" onClick={() => search.onChange('')}>
             <X size={16} />
           </button>
         ) : <kbd>Ctrl K</kbd>}
-      </div>
+      </div>}
       <ThemeSwitcher />
       <div className="notebook-account">
         {onAccount ? (
@@ -117,19 +122,20 @@ export function NotebookStatus({
 }
 
 export default function ApplicationShell({
-  header, sidebar, status, collapsed, children,
+  header, sidebar, status, collapsed, mainClassName, children,
 }: {
   header: ReactNode
   sidebar: ReactNode
   status: ReactNode
-  collapsed: boolean
+  collapsed?: boolean
+  mainClassName?: string
   children: ReactNode
 }) {
   return (
-    <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
+    <div className={`app-shell${(collapsed || !sidebar) ? ' sidebar-collapsed' : ''}`}>
       {header}
       {sidebar}
-      <main className="main-area" id="notebook-main">{children}</main>
+      <main className={mainClassName ? `main-area ${mainClassName}` : "main-area"} id="notebook-main">{children}</main>
       {status}
     </div>
   )

@@ -1,5 +1,6 @@
 import PixelIcon from './design-system/PixelIcon'
-import ThemeSwitcher from './design-system/ThemeSwitcher'
+import ApplicationShell, { NotebookHeader, NotebookStatus } from './design-system/ApplicationShell'
+import { useRuntime } from './RuntimeMetadata'
 import {
   useEffect,
   useRef,
@@ -8,11 +9,9 @@ import {
 } from 'react'
 
 import {
-  ArrowLeft,
   Monitor,
   ClipboardList,
   RefreshCw,
-  LogOut,
 } from 'lucide-react'
 
 import {
@@ -60,6 +59,7 @@ type LoadState = {
 type Props = {
   client: IdentityClient
   onBack: () => void
+  onOpenKnowledge?: () => void
   onLogout: () => void
 }
 
@@ -130,8 +130,10 @@ export default function AdminPanelV2(props: Props) {
 function Administration({
   client,
   onBack,
+  onOpenKnowledge,
   onLogout,
 }: Props) {
+  const runtime = useRuntime()
   const sensitiveRequest = useContextualRequest(client)
   const [tab, setTab] = useState<Tab>('users')
   const [offset, setOffset] = useState(0)
@@ -459,48 +461,40 @@ function Administration({
   }
 
   return (
-    <main className="identity-shell-v2">
-      <header className="hud-panel identity-header-v2">
-        <ThemeSwitcher />
-        <div className="brand">
-          <img
-            src="/branding/villaz-logo.png"
-            alt="Logo oficial VillaZ"
-          />
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
+    <ApplicationShell
+      mainClassName="notebook-admin"
+      header={<NotebookHeader
+        identityName={client.session.display_name}
+        onAccount={onBack}
+        onLogout={onLogout}
+        accountDisabled={busy}
+        logoutDisabled={false}
+        loggingOut={false}
+      />}
+      sidebar={onOpenKnowledge && (
+        <aside aria-label="Navegação administrativa" className="sidebar sidebar-open admin-sidebar">
+          <nav className="sidebar-content" aria-label="Administração do Notebook">
+            <button type="button" className="workspace-item" onClick={onOpenKnowledge} disabled={busy}>
+              <PixelIcon name="home" /> Início
+            </button>
+            <span className="workspace-item active" aria-current="page">
+              <PixelIcon name="settings" /> Administração
+            </span>
+          </nav>
+        </aside>
+      )}
+      status={<NotebookStatus apiVersion={2}
+        environment={runtime?.environment} schemaVersion={runtime?.schema_version} />}
+    >
+      <header className="notebook-admin-heading">
+        <PixelIcon name="settings" size={35} />
         <div>
-          <h2>Administration Center</h2>
+          <h1>Administração</h1>
           <p className="muted small">
-            <PixelIcon name="security" size={15}/>
-            {' '}{client.session.username}
-            {' · Administrator'}
+            {client.session.username} · Administrador
           </p>
         </div>
-
-        <div className="editor-controls">
-          <button
-            className="hud-button"
-            disabled={busy}
-            onClick={onBack}
-          >
-            <ArrowLeft size={15}/> Minha conta
-          </button>
-
-          <button
-            className="hud-button"
-            onClick={onLogout}
-          >
-            <LogOut size={15}/> Sair
-          </button>
-        </div>
       </header>
-
-      <div className="hud-divider"/>
 
       <div className="editor-controls admin-tabs-v2">
         <button
@@ -897,12 +891,6 @@ function Administration({
         </footer>
       )}
 
-      <footer className="identity-footer-v2">
-        <PixelIcon name="security" size={16}/>
-        <span>
-          VILLAZ ADMINISTRATION · API V2 · DEV
-        </span>
-      </footer>
-    </main>
+    </ApplicationShell>
   )
 }

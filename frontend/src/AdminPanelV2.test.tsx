@@ -150,10 +150,12 @@ function setup(
     session, lost
   )
 
+  const onOpenKnowledge = vi.fn()
   const view = render(
     <AdminPanelV2
       client={client}
       onBack={vi.fn()}
+      onOpenKnowledge={onOpenKnowledge}
       onLogout={vi.fn()}
     />
   )
@@ -161,6 +163,7 @@ function setup(
   return {
     ...view,
     client,
+    onOpenKnowledge,
     fetch,
     lost,
   }
@@ -183,6 +186,20 @@ describe('Administration Panel v2', () => {
       .toContain('Administração não autorizada')
 
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('shares the Notebook shell and returns to the existing knowledge view', async () => {
+    const { onOpenKnowledge } = setup()
+    await screen.findByText('Synthetic Member')
+
+    expect(screen.getByRole('banner', { name: 'VillaZ Notebook' }).textContent).toContain('VillaZ Knowledge')
+    expect(screen.getByRole('heading', { name: 'Administração' })).toBeTruthy()
+    expect(screen.getByRole('contentinfo', { name: 'Metadados da aplicação' }).textContent)
+      .toContain('Metadados indisponíveis')
+    expect(screen.queryByText(/\bDEV\b/)).toBeNull()
+    expect(screen.getByRole('navigation', { name: 'Administração do Notebook' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Início' }))
+    expect(onOpenKnowledge).toHaveBeenCalledOnce()
   })
 
   it('loads users using the bound session', async () => {

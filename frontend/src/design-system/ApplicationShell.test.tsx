@@ -78,7 +78,7 @@ afterEach(() => {
 describe('Application Shell do Notebook', () => {
   it('organiza os marcos da aplicação e exibe o runtime recebido', async () => {
     const { onAccount, onLogout, user } = setup('owner')
-    const header = screen.getByRole('banner')
+    const header = screen.getByRole('banner', { name: 'VillaZ Notebook' })
     expect(within(header).getByText('VillaZ Knowledge')).toBeTruthy()
     expect(within(header).getByText('Notebook')).toBeTruthy()
     const account = within(header).getByRole('button', { name: 'Conta de Pessoa de teste' })
@@ -163,6 +163,8 @@ describe('Application Shell do Notebook', () => {
     const trash = within(sidebar).getByRole('button', { name: 'Lixeira' }) as HTMLButtonElement
     expect(create.disabled).toBe(role === 'viewer')
     expect(trash.disabled).toBe(role === 'viewer')
+    const revisions = screen.getByRole('button', { name: 'Revisões' }) as HTMLButtonElement
+    expect(revisions.disabled).toBe(role === 'viewer')
     expect(!!within(sidebar).queryByRole('button', { name: `Ações da página ${root.title}` })).toBe(role !== 'viewer')
     const workspaceMenu = within(sidebar).queryByRole('button', { name: 'Ações do workspace Principal' })
     expect(!!workspaceMenu).toBe(role !== 'viewer')

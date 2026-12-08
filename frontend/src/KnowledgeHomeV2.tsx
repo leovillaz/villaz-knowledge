@@ -65,6 +65,10 @@ function KnowledgeHome({
       <AdminPanelV2
         client={client}
         onBack={() => setAdmin(false)}
+        onOpenKnowledge={() => {
+          setAdmin(false)
+          setAccount(false)
+        }}
         onLogout={onLogout}
       />
     )

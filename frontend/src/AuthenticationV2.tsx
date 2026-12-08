@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { NotebookLoginBrand } from './design-system/ApplicationShell'
 import {
   useCallback,
@@ -391,9 +392,10 @@ export default function AuthenticationV2() {
             onSubmit={login}
           >
             <label>
-              Usuário
+              <span className="notebook-field-label"><PixelIcon name="users" /> Usuário</span>
               <input
                 className="editor-input"
+                placeholder="Digite seu usuário"
                 name="username"
                 autoComplete="username"
                 autoCapitalize="none"
@@ -407,9 +409,10 @@ export default function AuthenticationV2() {
             </label>
 
             <label>
-              Senha
+              <span className="notebook-field-label"><PixelIcon name="security" /> Senha</span>
               <input
                 className="editor-input"
+                placeholder="Digite sua senha"
                 name="password"
                 type="password"
                 autoComplete="current-password"

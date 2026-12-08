@@ -384,3 +384,64 @@
   .notebook-brand div > span { display: block; padding: 0; border: 0; }
   .notebook-brand .notebook-markers { display: none; }
 }
+
+.brain-outline { fill: var(--text); }
+.brain-cyan { fill: var(--notebook-cyan); }
+.brain-blue { fill: var(--notebook-blue); }
+
+.notebook-field-label,
+.notebook-admin-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.notebook-admin-heading { margin-bottom: var(--space-4); }
+.notebook-admin-heading :is(h1, p) { margin: 0; }
+.notebook-admin .admin-tabs-v2 { border-bottom: 1px solid var(--border); }
+.notebook-admin .admin-tabs-v2 .hud-button { border: 0; border-bottom: 2px solid transparent; background: transparent; }
+.notebook-admin .admin-tabs-v2 .hud-button[aria-pressed="true"] { border-bottom-color: var(--information); color: var(--information); }
+.notebook-admin .admin-tabs-v2 .hud-button:last-child { margin-inline-start: auto; }
+
+.notebook-document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.notebook-document-actions .hud-button {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+}
+
+.notebook-reading .document-panel .markdown-content { padding-top: var(--space-1); }
+.notebook-reading .markdown-content > :first-child { margin-top: 0; }
+.notebook-reading .markdown-content h2 { color: var(--text); }
+
+.project-grid .project-entry:not(.archived-project) {
+  border-color: var(--shell-outline);
+  border-radius: var(--radius-small);
+  box-shadow: var(--shell-shadow);
+}
+
+.project-grid .project-entry:not(.archived-project)::before,
+.project-grid .project-entry:not(.archived-project)::after { display: none; }
+
+.project-card .notebook-project-open {
+  color: var(--information);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .admin-sidebar .sidebar-content {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .notebook-document-actions { margin-inline-start: 0; }
+}

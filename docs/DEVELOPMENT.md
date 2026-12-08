@@ -74,3 +74,5 @@ O shell autenticado fica em `frontend/src/design-system/ApplicationShell.tsx` e 
 O seletor nativo aplica Notebook Light, Notebook Dark ou VillaZ Cyber sem remontar a tela e persiste a preferência em `villaz.knowledge.theme`. Os ícones locais de `PixelIcon.tsx` usam uma grade de 16 × 16 e herdam a cor do controle. Os nomes acessíveis pertencem aos controles e rótulos que acompanham os ícones.
 
 Ao validar o shell no navegador, use uma fixture sintética e confira os três temas em desktop e em largura reduzida. Percorra por teclado o seletor de temas, o atalho Ctrl/⌘+K, a abertura e o fechamento da navegação e os menus de página e workspace.
+
+A administração reutiliza o cabeçalho e a barra de status do Notebook, com navegação para o conhecimento e o menu da conta. A tela mantém as abas administrativas existentes. Os cartões da biblioteca exibem somente projetos retornados pela API do workspace.

@@ -736,8 +736,7 @@ export default function App({
               </button>
               {mobileMenu}
             </>}
-            query={query}
-            onQueryChange={setQuery}
+            search={{ query, onChange: setQuery }}
             identityName={identityName}
             onAccount={onAccount ? () => {
               if (!navigationBusy && confirmLeavingDraft()) onAccount()
@@ -1008,14 +1007,24 @@ export default function App({
                 {workspaceName}
                 <ChevronRight size={14} />
                 {page.title}
-                {pageMenu({ id: page.document_id, title: page.title })}
+                <div className="notebook-document-actions">
+                  {!editing && !revision && (
+                    <button type="button" className="hud-button" disabled={!canEdit}
+                      onClick={() => setEditing(true)}>Editar página</button>
+                  )}
+                  <button type="button" className="hud-button"
+                    disabled={!canEdit || pageBusy} onClick={() => setManaging('history')}>
+                    <PixelIcon name="history" /> Revisões
+                  </button>
+                  {pageMenu({ id: page.document_id, title: page.title })}
+                </div>
               </div>
 
               <div className="page-title">
                 <div className="page-icon"><PixelIcon name="page" size={29} /></div>
                 <div>
                   <h1>{page.title}</h1>
-                  <span className="muted">KNOWLEDGE NODE // REV {page.revision}</span>
+                  <span className="muted small">KNOWLEDGE NODE // REV {page.revision}</span>
                 </div>
               </div>
 
@@ -1042,34 +1051,23 @@ export default function App({
               ) : (
 
               <section className="document-panel hud-panel">
-                <header className={`panel-heading${revision ? ' revision-preview-heading' : ''}`}>
-                  {revision ? (
-                    <>
-                      <span className="revision-preview-title">
-                        <BookOpen size={17} /> VISUALIZAÇÃO DA REVISÃO {revision.revision}
-                      </span>
-                      <div className="revision-preview-actions">
-                        <button className="hud-button" disabled={restoring} onClick={() => previewRevision(null)}>
-                          Cancelar
-                        </button>
-                        <button className="hud-button primary"
-                          disabled={restoring || !canOwn}
-                          onClick={() => void restorePreview()}>
-                          {restoring ? 'Restaurando…' : 'Restaurar revisão'}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <BookOpen size={17} /> CONTEÚDO DA PÁGINA
-                      <button className="text-button hud-button primary"
-                        disabled={!canEdit}
-                        onClick={() => setEditing(true)}>
-                        Editar página
+                {revision && (
+                  <header className="panel-heading revision-preview-heading">
+                    <span className="revision-preview-title">
+                      <BookOpen size={17} /> VISUALIZAÇÃO DA REVISÃO {revision.revision}
+                    </span>
+                    <div className="revision-preview-actions">
+                      <button className="hud-button" disabled={restoring} onClick={() => previewRevision(null)}>
+                        Cancelar
                       </button>
-                    </>
-                  )}
-                </header>
+                      <button className="hud-button primary"
+                        disabled={restoring || !canOwn}
+                        onClick={() => void restorePreview()}>
+                        {restoring ? 'Restaurando…' : 'Restaurar revisão'}
+                      </button>
+                    </div>
+                  </header>
+                )}
 
                 {revision && restoreError && <p className="error-panel" role="alert">{restoreError}</p>}
                 <MarkdownContent content={revision?.content ?? page.content} />
@@ -1090,7 +1088,7 @@ export default function App({
                 <aside className="inspector" id="notebook-page-context"
                   aria-label="Contexto da página" hidden={!inspectorOpen}>
 
-                <Panel title="INFORMAÇÕES" icon={<Activity size={16} />}>
+                <Panel title="PROPRIEDADES" icon={<Activity size={16} />}>
                   <div className="metadata">
                     <span>Status</span><strong className="success">Ativa</strong>
                     <span>Revisão</span><strong>{page.revision}</strong>

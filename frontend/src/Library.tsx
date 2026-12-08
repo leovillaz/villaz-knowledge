@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { useKnowledgeApi } from './KnowledgeContext'
 import {
   useEffect, useRef, useState,
@@ -5,7 +6,7 @@ import {
 } from 'react'
 
 import {
-  FolderKanban, MessageSquare,
+  MessageSquare,
   Plus, Archive, ArrowLeft, Save, X,
 } from 'lucide-react'
 
@@ -314,8 +315,8 @@ export default function Library(props: Props) {
 
       <header className="library-heading">
         {props.view === 'projects'
-          ? <FolderKanban size={30} />
-          : <MessageSquare size={30} />}
+          ? <PixelIcon name="projects" size={32} />
+          : <PixelIcon name="conversation" size={32} />}
 
         <div>
           <h1>
@@ -323,9 +324,7 @@ export default function Library(props: Props) {
               ? 'Projetos'
               : 'Conversas'}
           </h1>
-          <span className="muted small">
-            KNOWLEDGE LIBRARY
-          </span>
+          {workspace && <span className="muted small">{workspace.name}</span>}
         </div>
 
         {props.view === 'projects' && (
@@ -409,12 +408,13 @@ export default function Library(props: Props) {
                     setProjectId(p.id)
                     setError('')
                   }}>
-                    {p.status === 'archived' ? <Archive size={25} /> : <FolderKanban size={25} />}
+                    {p.status === 'archived' ? <Archive size={25} /> : <PixelIcon name="projects" size={30} />}
                     <strong>{p.name}</strong>
                     <span className="muted">{p.description || 'Sem descrição'}</span>
                     <small className={p.status === 'active' ? 'success' : 'archived-label'}>
                       {p.status === 'active' ? 'ATIVO' : 'ARQUIVADO'}
                     </small>
+                    <span className="notebook-project-open" aria-hidden="true">Abrir ›</span>
                   </button>
                   {projectMenu(p)}
                 </div>
