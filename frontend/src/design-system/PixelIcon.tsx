@@ -10,6 +10,7 @@ const paths = {
   tag: 'M7 1h8v8h-2v2h-2v2H9v2H7v-2H5v-2H3V9H1V7h2V5h2V3h2z M8 3v2H6v2H4v2h2v2h2v2h1v-2h2V9h2V3z M10 4h2v2h-2z',
   history: 'M5 1h7v2h2v3h1v5h-2v2h-2v2H5v-2h6v-2h2V6h-1V3H5v2H3v1h3v2H1V3h2v1h2z M7 4h2v4h3v2H7z',
   reference: 'M9 1h5v1h1v5h-2v2h-2V7h2V3H9v2H7V3h2z M7 6h3v2H8v2H6V8h1z M3 7h2v2H3v4h4v-2h2v2H7v2H2v-1H1V9h2z',
+  archive: 'M1 2h14v5h-1v8H2V7H1z M3 4v1h10V4z M4 7v6h8V7z M6 8h4v2H6z',
   trash: 'M6 1h4v2h5v2h-2v10H3V5H1V3h5z M5 5v8h6V5z M6 6h1v6H6z M9 6h1v6H9z',
   users: 'M3 2h5v6H3z M5 4v2h1V4z M9 3h4v5H9z M11 5v1h1V5z M2 9h7v2h1v4H1v-4h1z M4 11v2h4v-2z M10 9h4v2h1v4h-4v-2h2v-2h-3z',
   admin: 'M1 2h14v4H1z M3 4h2v1H3z M1 7h14v4H1z M3 9h2v1H3z M1 12h14v3H1z M3 13h2v1H3z',

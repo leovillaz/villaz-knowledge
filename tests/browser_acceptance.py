@@ -142,11 +142,19 @@ uvicorn.run('villaz_knowledge.api.main:app', host='127.0.0.1', port=int(sys.argv
     return origin
 
 
-def login(page, origin):
+def login(page, origin, mode):
     page.goto(origin)
     page.get_by_label("Senha", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="Entrar").click()
+    if mode != "baseline":
+        open_page(page, "Página sintética")
     expect(page.get_by_role("heading", name="Página sintética")).to_be_visible()
+
+
+def open_page(page, title):
+    page.get_by_role("navigation", name="Árvore de páginas").get_by_role(
+        "button", name=title, exact=True
+    ).click()
 
 
 def search(page, term):
@@ -239,6 +247,7 @@ def fixed_search(page):
     expect(page.locator(".project-card strong")).to_have_text(["Alfa arquivado", "Zeta ativo"])
 
     page.get_by_role("button", name="Início", exact=True).click()
+    open_page(page, "Página sintética")
     menu(page.locator(".page-header"), "Ações da página Página sintética", "Gerenciar conversas de origem")
     search(page, "Café")
     picker = page.get_by_role("combobox", name="Conversa para vincular")
@@ -321,6 +330,7 @@ def fixed_editor_and_tags(page):
 
     # A restauracao deve persistir apos recarregar.
     page.reload()
+    open_page(page, "Página sintética")
 
     expect(page.get_by_role(
         "heading", name="Página sintética"
@@ -489,6 +499,7 @@ def fixed_workspaces(page):
     modal.get_by_label("Digite o nome do workspace para confirmar").fill("Vazio")
     modal.get_by_role("button", name="Excluir workspace vazio").click()
     expect(modal).to_have_count(0)
+    page.get_by_role("main").get_by_role("button", name="Página móvel", exact=True).click()
     expect(page.get_by_role("heading", name="Página móvel")).to_be_visible()
 
 
@@ -501,7 +512,7 @@ def run(browser, mode):
         page.set_default_timeout(8000)
         page_errors = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
-        login(page, origin)
+        login(page, origin, mode)
         if mode == "fixed":
             fixed_search(page)
             fixed_editor_and_tags(page)

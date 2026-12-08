@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { IdentityClient, type WorkspaceRole } from '../apiV2'
@@ -8,10 +8,19 @@ import { RuntimeProvider } from '../RuntimeMetadata'
 import { THEME_STORAGE_KEY, ThemeProvider } from './ThemeProvider'
 
 const root = { id: 'root', parent_id: null, title: 'Caderno sintético', position: 0 }
+const project = {
+  id: 'sample-project', name: 'Projeto da fixture', description: 'Descrição retornada pela API',
+  status: 'active', updated_at: '2026-12-01',
+}
 const child = { id: 'child', parent_id: root.id, title: 'Subpágina sintética', position: 0 }
 
-function setup(role: WorkspaceRole, metadata: unknown = { environment: 'dev', schema_version: 6005 }) {
+function setup(
+  role: WorkspaceRole,
+  metadata: unknown = { environment: 'dev', schema_version: 6005 },
+  override?: (path: string) => Promise<Response> | undefined,
+) {
   const workspace = { id: 'fixture', name: 'Principal', role, acl_version: 1 }
+  const otherWorkspace = { id: 'isolated', name: 'Isolado', role: 'viewer', acl_version: 1 }
   const identity = new IdentityClient({
     principal_id: 'synthetic-user',
     username: 'fixture',
@@ -24,13 +33,25 @@ function setup(role: WorkspaceRole, metadata: unknown = { environment: 'dev', sc
   }, vi.fn())
   const onLogout = vi.fn()
   const onAccount = vi.fn()
-  const fetch = vi.fn(async (url: string) => {
+  const fetch = vi.fn(async (url: string, _options: RequestInit) => {
     const path = url.replace('/api/v2', '')
+    const custom = override?.(path)
+    if (custom) return custom
     if (path === '/runtime') return Response.json(metadata)
-    if (path === '/workspaces') return Response.json([workspace])
+    if (path === '/workspaces') return Response.json([workspace, otherWorkspace])
     if (path === '/workspaces/fixture/pages') return Response.json([root, child])
-    if (path === '/workspaces/fixture/tags' || path === '/workspaces/fixture/projects') {
+    if (path === '/workspaces/fixture/projects') return Response.json([project])
+    if (path === '/projects/sample-project') return Response.json({ project, pages: [], conversations: [] })
+    if (path === '/workspaces/fixture/tags' || /^\/workspaces\/isolated\/(pages|projects|tags)$/.test(path)) {
       return Response.json([])
+    }
+    if (path.startsWith('/workspaces/fixture/conversations?')) {
+      return Response.json({ total: 1, items: [{ id: 'fixture-chat', title: 'Conversa da fixture' }] })
+    }
+    if (path === '/conversations/fixture-chat') {
+      return Response.json({ id: 'fixture-chat', title: 'Conversa da fixture', current_path: 0, projects: [],
+        paths: [[{ node_id: 'question', role: 'user', text_content: 'Pergunta sintética' },
+          { node_id: 'answer', role: 'assistant', text_content: 'Resposta sintética' }]] })
     }
     if (path.startsWith('/workspaces/fixture/search?')) {
       return Response.json({ items: [{ id: child.id, title: child.title, excerpt: 'Resultado sintético' }] })
@@ -71,6 +92,7 @@ function setup(role: WorkspaceRole, metadata: unknown = { environment: 'dev', sc
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   window.localStorage.removeItem(THEME_STORAGE_KEY)
   delete document.documentElement.dataset.theme
 })
@@ -83,7 +105,7 @@ describe('Application Shell do Notebook', () => {
     expect(within(header).getByText('Notebook')).toBeTruthy()
     const account = within(header).getByRole('button', { name: 'Conta de Pessoa de teste' })
     expect(screen.getByRole('search')).toBeTruthy()
-    await within(screen.getByRole('main')).findByRole('heading', { name: root.title })
+    await within(screen.getByRole('main')).findByRole('heading', { name: 'Principal' })
     const status = screen.getByRole('contentinfo', { name: 'Metadados da aplicação' })
     expect(within(status).getByText('API v2')).toBeTruthy()
     await within(status).findByText('Ambiente DEV')
@@ -140,7 +162,7 @@ describe('Application Shell do Notebook', () => {
     branch.focus()
     await user.keyboard('{Enter}')
     expect(branch.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByRole('button', { name: child.title })).toBeNull()
+    expect(within(screen.getByRole('navigation', { name: 'Árvore de páginas' })).queryByRole('button', { name: child.title })).toBeNull()
     await user.keyboard('{Escape}')
     expect(mobile.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(mobile)
@@ -155,8 +177,88 @@ describe('Application Shell do Notebook', () => {
     await screen.findByRole('heading', { name: child.title })
   })
 
+  it('exibe o índice e os projetos reais sem carregar documentos, isolando a troca de workspace', async () => {
+    const { fetch, user } = setup('owner')
+    const main = within(screen.getByRole('main'))
+    await main.findByRole('heading', { name: 'Principal' })
+    expect(await main.findByText(project.description)).toBeTruthy()
+    expect(await main.findByRole('button', { name: child.title })).toBeTruthy()
+    expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v2/pages/'))).toBe(false)
+    await user.click(main.getByRole('button', { name: /Projeto da fixture/ }))
+    await main.findByRole('heading', { name: project.name })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'isolated')
+    await main.findByText('Nenhum projeto neste workspace.')
+    expect(await main.findByText('Este workspace ainda não tem páginas ativas.')).toBeTruthy()
+    expect(main.queryByText(project.name)).toBeNull()
+    expect(main.queryByRole('button', { name: child.title })).toBeNull()
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v2/workspaces/isolated/projects')).toBe(true)
+  })
+
+  it('ignora projetos atrasados do workspace anterior', async () => {
+    let resolveProjects!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { resolveProjects = resolve })
+    const { user, fetch } = setup('owner', undefined, path =>
+      path === '/workspaces/fixture/projects' ? pending : undefined)
+    const main = within(screen.getByRole('main'))
+    await main.findByText('Carregando projetos…')
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v2/workspaces/fixture/projects')).toBe(true)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'isolated')
+    await main.findByText('Nenhum projeto neste workspace.')
+    await act(async () => resolveProjects(Response.json([project])))
+    expect(main.queryByText(project.name)).toBeNull()
+  })
+
+  it('encaminha a criação da Home para o formulário da biblioteca', async () => {
+    const { fetch, user } = setup('editor')
+    const main = within(screen.getByRole('main'))
+    await user.click(await main.findByRole('button', { name: 'Novo projeto' }))
+    expect(main.getByRole('heading', { name: 'Novo projeto' })).toBeTruthy()
+    expect((main.getByRole('textbox', { name: 'Nome' }) as HTMLInputElement).value).toBe('')
+    expect(fetch.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true)
+  })
+
+  it('preserva o rascunho ao recusar o retorno à Home e recolhe as propriedades', async () => {
+    const { user } = setup('owner')
+    const main = within(screen.getByRole('main'))
+    await user.click(await main.findByRole('button', { name: child.title }))
+    await main.findByRole('heading', { name: child.title })
+    const trail = main.getByRole('navigation', { name: 'Localização do documento' })
+    expect(within(trail).getByRole('button', { name: root.title })).toBeTruthy()
+    await user.click(main.getByRole('button', { name: 'Recolher contexto da página' }))
+    expect(main.queryByRole('complementary', { name: 'Contexto da página' })).toBeNull()
+    await user.click(main.getByRole('button', { name: 'Expandir contexto da página' }))
+    expect(main.getByRole('complementary', { name: 'Contexto da página' })).toBeTruthy()
+
+    await user.click(main.getByRole('button', { name: 'Editar página' }))
+    fireEvent.change(main.getByRole('textbox', { name: 'Conteúdo Markdown' }), { target: { value: 'Rascunho local' } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await user.click(screen.getByRole('button', { name: 'Início' }))
+    expect(confirm).toHaveBeenCalledOnce()
+    expect((main.getByRole('textbox', { name: 'Conteúdo Markdown' }) as HTMLTextAreaElement).value).toBe('Rascunho local')
+    confirm.mockReturnValue(true)
+    await user.click(screen.getByRole('button', { name: 'Início' }))
+    await main.findByRole('heading', { name: 'Principal' })
+    expect(main.queryByRole('textbox', { name: 'Conteúdo Markdown' })).toBeNull()
+  })
+
+  it('abre uma conversa do catálogo do workspace e identifica os autores', async () => {
+    const { user, fetch } = setup('owner')
+    await user.click(screen.getByRole('button', { name: 'Conversas' }))
+    await user.click(await screen.findByRole('button', { name: 'Conversa da fixture' }))
+    expect(await screen.findByText('Pergunta sintética')).toBeTruthy()
+    expect(screen.getByText('Resposta sintética')).toBeTruthy()
+    expect(screen.getByText('USUÁRIO')).toBeTruthy()
+    expect(screen.getByText('ASSISTENTE')).toBeTruthy()
+    expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v2/workspaces/fixture/conversations?'))).toBe(true)
+  })
+
   it.each(['viewer', 'editor', 'owner'] as const)('preserva as ações permitidas para %s', async role => {
     const { user } = setup(role, null)
+    const home = within(screen.getByRole('main'))
+    await home.findByRole('heading', { name: 'Principal' })
+    expect(Boolean(home.queryByRole('button', { name: 'Criar página' }))).toBe(role !== 'viewer')
+    expect(Boolean(home.queryByRole('button', { name: 'Novo projeto' }))).toBe(role !== 'viewer')
+    await user.click(await home.findByRole('button', { name: root.title }))
     await screen.findByRole('heading', { name: root.title })
     const sidebar = screen.getByRole('complementary', { name: 'Navegação do Notebook' })
     const create = within(sidebar).getByRole('button', { name: 'Criar página' }) as HTMLButtonElement

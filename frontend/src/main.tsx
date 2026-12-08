@@ -13,6 +13,7 @@ import './design-system/tokens.css'
 import './styles.css'
 import './design-system/components.css'
 import './design-system/shell.css'
+import './design-system/knowledge.css'
 import {
   ThemeProvider,
   applyTheme,

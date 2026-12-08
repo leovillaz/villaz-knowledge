@@ -8,8 +8,7 @@ import {
   Activity, BookOpen, ChevronRight,
   ArrowUpRight, AlertCircle, X,
 } from 'lucide-react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import KnowledgeMarkdown from './KnowledgeMarkdown'
 import Editor, { type DraftState } from './Editor'
 import CreateDialog from './CreateDialog'
 import ManageDialog, { type Tab } from './ManageDialog'
@@ -17,6 +16,7 @@ import ContextMenu from './ContextMenu'
 import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
 import { WorkspaceTrashDialog } from './ContentLifecycle'
 import Library from './Library'
+import WorkspaceHome from './WorkspaceHome'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
 
 import {
@@ -152,22 +152,23 @@ function withAncestors(pages: PageNode[], matching: Set<string>) {
   return pages.filter(page => visible.has(page.id))
 }
 
-function MarkdownContent({ content }: { content: string }) {
-  return (
-    <div className="markdown-content">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>[Imagem: {alt || 'anexo'}]</span>,
-          a: ({ children }) => <span className="markdown-link">{children}</span>,
-        }}
-      >
-        {content || '_Página sem conteúdo._'}
-      </Markdown>
-    </div>
-  )
+function pageAncestors(pages: PageNode[], page: Page) {
+  const byId = new Map(pages.map(item => [item.id, item]))
+  const chain: PageNode[] = []
+  const visited = new Set([page.document_id])
+  let parent = page.parent_id
+  while (parent && !visited.has(parent)) {
+    const node = byId.get(parent)
+    if (!node) break
+    chain.unshift(node)
+    visited.add(node.id)
+    parent = node.parent_id
+  }
+  return chain
 }
+
+const noPages: PageNode[] = []
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' })
 
 function loadError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.status === 403 ? error.message : fallback
@@ -189,7 +190,11 @@ export default function App({
   const runtime = useRuntime()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspace, setWorkspace] = useState('')
-  const [pages, setPages] = useState<PageNode[]>([])
+  const [index, setIndex] = useState<{ workspace: string; pages: PageNode[]; error?: string }>()
+  const [workspaceLoading, setWorkspaceLoading] = useState(true)
+  const [workspaceError, setWorkspaceError] = useState('')
+  const currentIndex = index?.workspace === workspace ? index : undefined
+  const pages = currentIndex?.pages ?? noPages
   const [selected, setSelected] = useState('')
   const [page, setPage] = useState<Page | null>(null)
   const [tags, setTags] = useState<PageTag[]>([])
@@ -207,15 +212,17 @@ export default function App({
   const [results, setResults] = useState<SearchResult[]>([])
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
+  const [searchRetry, setSearchRetry] = useState(0)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
   const [sidebar, setSidebar] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<DraftState>({ dirty: false, saving: false })
   const [view, setView] =
-    useState<'pages' | 'projects' | 'conversations'>('pages')
+    useState<'home' | 'pages' | 'projects' | 'conversations'>('home')
+  const [projectToOpen, setProjectToOpen] = useState<string | null>(null)
   const [conversationToOpen, setConversationToOpen] = useState('')
   const [pageToOpen, setPageToOpen] = useState('')
   const [managing, setManaging] = useState<Tab | null>(null)
@@ -254,11 +261,11 @@ export default function App({
         : spaces.find(w => w.name === 'Principal')?.id
         || spaces[0]?.id || ''
       )
-      if (!spaces.length) setLoading(false)
+      setWorkspaceLoading(false)
     }).catch(err => {
       if (!controller.signal.aborted) {
-        setError(loadError(err, 'Não foi possível conectar à API.'))
-        setLoading(false)
+        setWorkspaceError(loadError(err, 'Não foi possível conectar à API.'))
+        setWorkspaceLoading(false)
       }
     })
 
@@ -266,7 +273,7 @@ export default function App({
   }, [active])
 
   useEffect(() => {
-    setPages([])
+    setIndex(undefined)
     setSelected('')
     setPage(null)
     if (v2) {
@@ -281,7 +288,7 @@ export default function App({
       setManaging(null)
     }
     setError('')
-    setLoading(Boolean(workspace))
+    setLoading(false)
     setResults([])
     setWorkspaceTags([])
     setTagIds([])
@@ -295,18 +302,10 @@ export default function App({
 
     api.pages(workspace, controller.signal).then(nodes => {
       if (controller.signal.aborted) return
-      setPages(nodes)
-
-      const root = nodes
-        .filter(n => n.parent_id === null)
-        .sort((a, b) => a.position - b.position)[0]
-
-      setSelected(current => nodes.some(node => node.id === current) ? current : root?.id || nodes[0]?.id || '')
-      if (!nodes.length) setLoading(false)
+      setIndex({ workspace, pages: nodes })
     }).catch(err => {
       if (!controller.signal.aborted) {
-        setError(loadError(err, 'Não foi possível carregar as páginas.'))
-        setLoading(false)
+        setIndex({ workspace, pages: [], error: loadError(err, 'Não foi possível carregar as páginas.') })
       }
     })
 
@@ -314,7 +313,7 @@ export default function App({
   }, [active, workspace, treeRefresh])
 
   useEffect(() => {
-    if (!active || !selected || editing) return
+    if (!active || view !== 'pages' || !selected || editing) return
 
     const controller = new AbortController()
 
@@ -351,7 +350,7 @@ export default function App({
     })
 
     return () => controller.abort()
-  }, [active, selected, editing, refresh])
+  }, [active, view, selected, editing, refresh])
 
   useEffect(() => {
     if (!active) return
@@ -387,7 +386,7 @@ export default function App({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [active, workspace, query])
+  }, [active, workspace, query, searchRetry])
 
   useEffect(() => {
     if (!active || !workspace) return
@@ -432,6 +431,7 @@ export default function App({
   function changeView(next: typeof view) {
     if (view !== next && !leavePage()) return
     if (next === 'conversations') setConversationToOpen('')
+    if (next === 'projects') setProjectToOpen(null)
     setView(next)
     setSidebar(false)
   }
@@ -445,11 +445,10 @@ export default function App({
   }
 
   useEffect(() => {
-    if (pageToOpen && pages.some(n => n.id === pageToOpen)) {
-      setSelected(pageToOpen)
-      setPageToOpen('')
-    }
-  }, [pages, pageToOpen])
+    if (!pageToOpen || !currentIndex || currentIndex.error) return
+    if (pages.some(node => node.id === pageToOpen)) selectPage(pageToOpen)
+    setPageToOpen('')
+  }, [currentIndex, pageToOpen])
 
   function selectPage(id: string) {
     if (editing && view === 'pages' && selected === id) return false
@@ -471,9 +470,11 @@ export default function App({
 
   function updatePage(updated: Page) {
     setPage(updated)
-    setPages(old => old.map(node =>
-      node.id === updated.document_id ? { ...node, title: updated.title } : node
-    ))
+    setIndex(current => current?.workspace === workspace ? {
+      ...current, pages: current.pages.map(node =>
+        node.id === updated.document_id ? { ...node, title: updated.title } : node
+      ),
+    } : current)
   }
 
   async function restorePreview() {
@@ -526,9 +527,10 @@ export default function App({
     setPageAction(null)
     setPageToOpen('')
     setQuery('')
-    setView('pages')
+    setView('home')
     setWorkspace(id)
     setSidebar(false)
+    return true
   }
 
   function workspaceMenu(target: Workspace) {
@@ -571,8 +573,7 @@ export default function App({
     ]
     return <ContextMenu label={`Ações da página ${node.title}`} disabled={!session || pageBusy || loading}
       actions={actions.map(([label, action]) => ({ label, run: () => {
-        selectPage(node.id)
-        setPageAction({ id: node.id, action })
+        if (selectPage(node.id)) setPageAction({ id: node.id, action })
       } }))} />
   }
 
@@ -594,6 +595,7 @@ export default function App({
 
   const workspaceName =
     currentWorkspace?.name || 'Workspace'
+  const updatedAt = page ? Date.parse(page.updated_at) : NaN
 
   const canEdit = !v2 ||
     currentWorkspace?.role === 'owner' ||
@@ -638,7 +640,7 @@ export default function App({
           onChanged={async preferred => {
             const nodes = await api.pages(workspace)
 
-            setPages(nodes)
+            setIndex({ workspace, pages: nodes })
             setTagRefresh(old => old + 1)
             previewRevision(null)
             setQuery('')
@@ -651,6 +653,7 @@ export default function App({
               || ''
 
             if (!next) {
+              setView('home')
               setPage(null)
               setLoading(false)
               setTags([])
@@ -663,7 +666,7 @@ export default function App({
               setRefresh(old => old + 1)
             }
 
-            setSelected(next)
+            if (managing !== 'trash' || view === 'pages') setSelected(next)
           }}
         />
       )}
@@ -683,6 +686,7 @@ export default function App({
           }}
           onTransfer={moved => {
             openWorkspace(moved.workspace_id)
+            setIndex(undefined)
             setPageToOpen(moved.document_id)
             setTreeRefresh(old => old + 1)
           }}
@@ -716,7 +720,7 @@ export default function App({
           }}
           onPage={async created => {
             const nodes = await api.pages(workspace)
-            setPages(nodes)
+            setIndex({ workspace, pages: nodes })
             setQuery('')
             selectPage(created.document_id)
           }}
@@ -789,10 +793,10 @@ export default function App({
 
               <nav className="workspace-list" aria-label="Funcionalidades">
                 <button
-                  className={`workspace-item ${view === 'pages' ? 'active' : ''}`}
-                  aria-current={view === 'pages' ? 'page' : undefined}
+                  className={`workspace-item ${view === 'home' ? 'active' : ''}`}
+                  aria-current={view === 'home' ? 'page' : undefined}
                   disabled={navigationBusy}
-                  onClick={() => changeView('pages')}
+                  onClick={() => changeView('home')}
                 >
                   <PixelIcon name="home" size={17} /> Início
                 </button>
@@ -876,7 +880,7 @@ export default function App({
                   <Tree
                     key={workspace}
                     nodes={matching ? withAncestors(pages, matching) : pages}
-                    selected={selected}
+                    selected={view === 'pages' ? selected : ''}
                     onSelect={selectPage}
                     selectionDisabled={restoring || (v2 && draft.saving)}
                     matching={matching}
@@ -889,7 +893,7 @@ export default function App({
                 {matching?.size === 0 && (
                   <p className="muted small" role="status">Nenhuma página corresponde aos filtros.</p>
                 )}
-                {!tagIds.length && !pages.length && !loading && (
+                {!tagIds.length && !pages.length && currentIndex && !currentIndex.error && (
                   <p className="muted small">Nenhuma página neste workspace.</p>
                 )}
               </nav>
@@ -899,7 +903,6 @@ export default function App({
                   disabled={pageBusy || !active || !workspace || !canEdit}
                   title={`Lixeira: ${workspaceName}`}
                   onClick={() => {
-                    setView('pages')
                     setSidebar(false)
                     setManaging('trash')
                   }}
@@ -920,11 +923,17 @@ export default function App({
         {active && logoutError && <div className="error-panel" role="alert">{logoutError}</div>}
 
         {query.trim() && (
-          <Panel title="RESULTADOS DA PESQUISA" icon={<PixelIcon name="search" size={16} />} className="notebook-search-results">
-            {searching && <p className="muted">Pesquisando...</p>}
-            {searchError && <p role="alert">{searchError}</p>}
-            {!searching && !searchError && !results.length && (
-              <p className="muted">Nenhuma página encontrada.</p>
+          <Panel title="Resultados da pesquisa" icon={<PixelIcon name="search" size={16} />} className="notebook-search-results">
+            <p className="search-scope muted">{workspace ? `Páginas em ${workspaceName}` : 'Selecione um workspace para pesquisar.'}</p>
+            {searching && <p className="muted" role="status">Pesquisando…</p>}
+            {searchError && <div className="knowledge-state" role="alert">
+              {searchError}
+              <button type="button" className="hud-button" onClick={() => setSearchRetry(value => value + 1)}>
+                Tentar pesquisa novamente
+              </button>
+            </div>}
+            {workspace && !searching && !searchError && !results.length && (
+              <p className="muted" role="status">Nenhuma página encontrada.</p>
             )}
             {results.map(result => (
               <button
@@ -935,27 +944,61 @@ export default function App({
                   if (selectPage(result.id) || !v2) setQuery('')
                 }}
               >
-                <strong>{result.title}</strong>
-                <span>{result.excerpt}</span>
+                <strong><PixelIcon name="page" /> {result.title}</strong>
+                {result.excerpt && <span>{result.excerpt}</span>}
               </button>
             ))}
           </Panel>
         )}
 
-        {view !== 'pages' ? (
+        {view === 'home' ? (
+          workspaceLoading ? <p className="knowledge-state" role="status">Carregando workspaces…</p>
+            : workspaceError ? <div className="error-panel" role="alert">
+              {workspaceError} <button type="button" onClick={() => window.location.reload()}>Tentar novamente</button>
+            </div>
+            : currentWorkspace ? <WorkspaceHome
+              key={workspace}
+              workspace={currentWorkspace}
+              pages={pages}
+              pagesLoading={!currentIndex}
+              pagesError={currentIndex?.error ?? ''}
+              onRetryPages={() => {
+                setIndex(undefined)
+                setTreeRefresh(value => value + 1)
+              }}
+              onPage={selectPage}
+              onCreatePage={active && canEdit ? () => setCreating({ kind: 'page', root: true }) : undefined}
+              onProject={id => { changeView('projects'); setProjectToOpen(id) }}
+              onCreateProject={active && canEdit ? () => { changeView('projects'); setProjectToOpen('') } : undefined}
+              onProjects={() => changeView('projects')}
+              onTransfer={active && canOwn && workspaces.filter(item => !v2 || item.role === 'owner').length > 1
+                ? () => setWorkspaceAction({ target: currentWorkspace, operation: 'transfer' }) : undefined}
+              onTrash={active && canEdit ? () => setManaging('trash') : undefined}
+            /> : (
+              <section className="hud-panel workspace-empty">
+                <PixelIcon name="workspace" size={32} />
+                <h1>Nenhum workspace</h1>
+                <p className="muted">Crie um workspace para organizar suas páginas.</p>
+                <button type="button" className="hud-button primary" disabled={!active}
+                  onClick={() => setCreating({ kind: 'workspace' })}>
+                  <PixelIcon name="add" /> Criar workspace
+                </button>
+              </section>
+            )
+        ) : view !== 'pages' ? (
           <Library
             key={`${view}-${conversationToOpen}-${v2 ? workspace : ''}`}
             active={active}
             view={view}
             initialConversation={conversationToOpen}
+            initialProject={projectToOpen}
             workspaces={v2
               ? workspaces.filter(item => item.id === workspace)
               : workspaces}
             onOpenConversation={openConversation}
             onOpenPage={(ws, id) => {
-              setPageToOpen(id)
-              setWorkspace(ws)
-              setView('pages')
+              if (ws === workspace) selectPage(id)
+              else if (openWorkspace(ws)) setPageToOpen(id)
             }}
           />
         ) : (
@@ -974,39 +1017,25 @@ export default function App({
 
         {loading && <div className="loading">CARREGANDO KNOWLEDGE CORE...</div>}
 
-        {!loading && !page && !error && (
-          <section className="hud-panel workspace-empty">
-            <BookOpen size={32} />
-            <h1>{workspace ? workspaceName : 'Nenhum workspace'}</h1>
-            <p className="muted">{workspace ? 'Este workspace ainda não tem páginas ativas.' : 'Crie um workspace para organizar suas páginas.'}</p>
-            <div className="editor-controls">
-              <button className="hud-button primary"
-                disabled={!active || Boolean(workspace && !canEdit)}
-                onClick={() => setCreating(
-                workspace ? { kind: 'page', root: true } : { kind: 'workspace' }
-              )}><PixelIcon name="add" size={16} /> {workspace ? 'Criar página' : 'Criar workspace'}</button>
-              {workspace && canOwn && workspaces.filter(
-                item => !v2 || item.role === 'owner'
-              ).length > 1 && (
-                <button className="hud-button" disabled={!active} onClick={() => {
-                  const target = workspaces.find(item => item.id === workspace)
-                  if (target) setWorkspaceAction({ target, operation: 'transfer' })
-                }}>Mover página existente</button>
-              )}
-              {workspace && canEdit && <button className="hud-button" disabled={!active}
-                onClick={() => setManaging('trash')}>Abrir lixeira</button>}
-            </div>
-          </section>
-        )}
-
         {!loading && page?.document_id === selected && (
           <>
             <section className="page-header">
               <div className="breadcrumbs">
-                <PixelIcon name="workspace" size={15} />
-                {workspaceName}
-                <ChevronRight size={14} />
-                {page.title}
+                <nav className="document-trail" aria-label="Localização do documento">
+                  <button type="button" disabled={navigationBusy} onClick={() => changeView('home')}>
+                    <PixelIcon name="workspace" size={15} /> {workspaceName}
+                  </button>
+                  {pageAncestors(pages, page).map(ancestor => (
+                    <span key={ancestor.id}>
+                      <ChevronRight size={14} aria-hidden="true" />
+                      <button type="button" disabled={navigationBusy} onClick={() => selectPage(ancestor.id)}>
+                        {ancestor.title}
+                      </button>
+                    </span>
+                  ))}
+                  <ChevronRight size={14} aria-hidden="true" />
+                  <span aria-current="page">{page.title}</span>
+                </nav>
                 <div className="notebook-document-actions">
                   {!editing && !revision && (
                     <button type="button" className="hud-button" disabled={!canEdit}
@@ -1070,7 +1099,7 @@ export default function App({
                 )}
 
                 {revision && restoreError && <p className="error-panel" role="alert">{restoreError}</p>}
-                <MarkdownContent content={revision?.content ?? page.content} />
+                <KnowledgeMarkdown className="notebook-page-text" content={revision?.content ?? page.content} />
 
                 <footer className="document-footer">
                   <PixelIcon name="security" size={15} /> MODO LEITURA
@@ -1093,6 +1122,10 @@ export default function App({
                     <span>Status</span><strong className="success">Ativa</strong>
                     <span>Revisão</span><strong>{page.revision}</strong>
                     <span>Workspace</span><strong>{workspaceName}</strong>
+                    {Number.isFinite(updatedAt) && <>
+                      <span>Atualizada em</span>
+                      <time dateTime={page.updated_at}>{dateFormat.format(updatedAt)}</time>
+                    </>}
                   </div>
                 </Panel>
 

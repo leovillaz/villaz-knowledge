@@ -70,7 +70,13 @@ async function signIn() {
   fireEvent.click(screen.getByRole('button', { name: 'Entrar' }))
 }
 
+async function openInitialPage() {
+  const tree = await screen.findByRole('navigation', { name: 'Árvore de páginas' })
+  fireEvent.click(await within(tree).findByRole('button', { name: initialPage.title }))
+}
+
 async function edit(content: string) {
+  await openInitialPage()
   fireEvent.click(await screen.findByRole('button', { name: 'Editar página' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Conteúdo Markdown' }), {
     target: { value: content },
@@ -99,6 +105,7 @@ async function openHistoricalPreview(custom?: Handler) {
   })
   render(<Authentication />)
   await signIn()
+  await openInitialPage()
   fireEvent.click(await screen.findByRole('button', { name: 'Revisão 1' }))
   return fetchMock
 }
@@ -320,6 +327,7 @@ describe('Sessão e editor', () => {
     })
     render(<Authentication />)
     await signIn()
+    await openInitialPage()
     await waitFor(() => expect(mutations(fetchMock, 'GET', '/pages/first')).toHaveLength(1))
     fireEvent.click(screen.getByRole('button', { name: 'Outra página' }))
     await screen.findByRole('heading', { name: 'Outra página' })
@@ -347,6 +355,7 @@ describe('Sessão e editor', () => {
 
     render(<Authentication />)
     await signIn()
+    await openInitialPage()
     await screen.findByRole('heading', { name: initialPage.title })
     fireEvent.click(screen.getByRole('button', { name: 'Criar página' }))
     fireEvent.change(screen.getByLabelText('Título da página'), { target: { value: createdPage.title } })
@@ -370,22 +379,23 @@ describe('Sessão e editor', () => {
     })
     render(<Authentication />)
     await signIn()
-    await screen.findByRole('button', { name: 'Outra página' })
+    const tree = within(await screen.findByRole('navigation', { name: 'Árvore de páginas' }))
+    await tree.findByRole('button', { name: 'Outra página' })
 
     const filter = await screen.findByRole('combobox', { name: 'Filtrar páginas por tag' })
     fireEvent.change(filter, { target: { value: 'a' } })
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar filtro' }))
-    await screen.findByRole('button', { name: child.title })
-    expect(screen.getByRole('button', { name: initialPage.title })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Outra página' })).toBeNull()
+    await tree.findByRole('button', { name: child.title })
+    expect(tree.getByRole('button', { name: initialPage.title })).toBeTruthy()
+    expect(tree.queryByRole('button', { name: 'Outra página' })).toBeNull()
 
     fireEvent.change(filter, { target: { value: 'b' } })
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar filtro' }))
     await screen.findByText('Nenhuma página corresponde aos filtros.')
     fireEvent.click(screen.getByRole('button', { name: 'Remover filtro Beta' }))
-    await screen.findByRole('button', { name: child.title })
+    await tree.findByRole('button', { name: child.title })
     fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }))
-    expect(screen.getByRole('button', { name: 'Outra página' })).toBeTruthy()
+    expect(tree.getByRole('button', { name: 'Outra página' })).toBeTruthy()
     expect(mutations(fetchMock, 'GET', '/workspaces/workspace/pages?tag_id=a&tag_id=b')).toHaveLength(1)
   })
 
@@ -571,6 +581,7 @@ describe('Sessão e editor', () => {
     })
     const { container } = render(<Authentication />)
     await signIn()
+    await openInitialPage()
     await screen.findByText('[Imagem: Imagem externa]')
     expect(container.querySelector('.markdown-content iframe, .markdown-content img, .markdown-content a'))
       .toBeNull()
