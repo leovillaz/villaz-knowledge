@@ -1,3 +1,4 @@
+import ThemeSwitcher from './design-system/ThemeSwitcher'
 import { KnowledgeScope } from './KnowledgeContext'
 import { useKnowledgeApi } from './KnowledgeContext'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -942,6 +943,7 @@ export default function App({
           <>
 
         <header className="topbar">
+          <ThemeSwitcher />
 
           {mobileMenu}
 

@@ -1,3 +1,4 @@
+import ThemeSwitcher from './design-system/ThemeSwitcher'
 import {
   useCallback,
   useEffect,
@@ -299,6 +300,7 @@ export default function AuthenticationV2() {
         className="hud-panel login-panel"
         aria-labelledby="login-title"
       >
+        <ThemeSwitcher />
         <div className="brand">
           <img
             src="/branding/villaz-logo.png"

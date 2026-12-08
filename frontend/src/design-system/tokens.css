@@ -1,0 +1,17 @@
+@import './themes/notebook-light.css';
+@import './themes/notebook-dark.css';
+@import './themes/villaz-cyber.css';
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-small: 4px;
+  --control-height: 36px;
+  --transition-fast: 120ms;
+}

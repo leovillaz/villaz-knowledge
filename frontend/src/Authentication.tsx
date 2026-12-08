@@ -1,3 +1,4 @@
+import ThemeSwitcher from './design-system/ThemeSwitcher'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import App from './App'
@@ -95,6 +96,7 @@ export default function Authentication() {
       {!session && (
         <main className="login-screen">
           <section className="hud-panel login-panel" aria-labelledby="login-title">
+            <ThemeSwitcher />
             <div className="brand">
               <img src="/branding/villaz-logo.png" alt="Logo oficial VillaZ" />
               <div><strong>VillaZ</strong><span>KNOWLEDGE</span></div>

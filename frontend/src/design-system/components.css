@@ -1,0 +1,48 @@
+.theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.theme-switcher select {
+  min-height: var(--control-height);
+  max-width: 100%;
+  padding: var(--space-2);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  font: inherit;
+}
+
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--information);
+  outline-offset: 3px;
+}
+
+.login-panel > .theme-switcher {
+  justify-self: end;
+}
+
+.topbar {
+  flex-wrap: wrap;
+}
+
+dialog.hud-panel {
+  color: var(--text);
+}
+
+dialog.hud-panel::backdrop {
+  background: var(--auth-backdrop);
+}
+
+@media (max-width: 720px) {
+  .theme-switcher select {
+    max-width: 170px;
+  }
+}

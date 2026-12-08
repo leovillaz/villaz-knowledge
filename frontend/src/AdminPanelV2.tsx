@@ -1,3 +1,4 @@
+import ThemeSwitcher from './design-system/ThemeSwitcher'
 import {
   useEffect,
   useRef,
@@ -461,6 +462,7 @@ function Administration({
   return (
     <main className="identity-shell-v2">
       <header className="hud-panel identity-header-v2">
+        <ThemeSwitcher />
         <div className="brand">
           <img
             src="/branding/villaz-logo.png"

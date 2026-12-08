@@ -1,3 +1,4 @@
+import ThemeSwitcher from './design-system/ThemeSwitcher'
 import {
   useEffect,
   useRef,
@@ -112,6 +113,7 @@ export default function WorkspaceSharingV2({
   return (
     <main className="identity-shell-v2">
       <header className="hud-panel identity-header-v2">
+        <ThemeSwitcher />
         <div>
           <h2>
             <Users size={20}/> Compartilhamento
