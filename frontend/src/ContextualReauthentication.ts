@@ -10,14 +10,15 @@ export function confirmIdentity(client: IdentityClient, signal: AbortSignal): Pr
   if (signal.aborted || !client.active) return Promise.reject(new StaleIdentityError())
   return new Promise((resolve, reject) => {
     const dialog = document.createElement('dialog')
-    dialog.className = 'hud-panel contextual-auth-v2'
+    dialog.className = 'hud-panel identity-confirmation'
     dialog.setAttribute('aria-label', 'Confirmar identidade')
     dialog.innerHTML = `<header class="panel-heading">Confirmar identidade</header>
       <form class="identity-form-v2 panel-body">
         <p>Por segurança, confirme a senha atual para continuar a operação.</p>
         <label>Senha atual<input class="editor-input" name="password" type="password" autocomplete="current-password" maxlength="1024" required /></label>
         <p role="alert" class="error-panel" hidden></p>
-        <div class="editor-controls"><button class="hud-button" type="button" data-cancel>Cancelar</button>
+        <p role="status" class="muted small" data-progress hidden>Confirmando identidade…</p>
+        <div class="identity-dialog-actions"><button class="hud-button" type="button" data-cancel>Cancelar</button>
         <button class="hud-button primary" type="submit">Confirmar identidade</button></div>
       </form>`
     const form = dialog.querySelector('form')!
@@ -25,6 +26,7 @@ export function confirmIdentity(client: IdentityClient, signal: AbortSignal): Pr
     const submit = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!
     const cancel = dialog.querySelector<HTMLButtonElement>('[data-cancel]')!
     const feedback = dialog.querySelector<HTMLElement>('[role=alert]')!
+    const progress = form.querySelector<HTMLElement>('[data-progress]')!
     let settled = false
     let pending = false
     function finish(error?: Error) {
@@ -53,6 +55,7 @@ export function confirmIdentity(client: IdentityClient, signal: AbortSignal): Pr
       pending = true
       submit.disabled = input.disabled = true
       feedback.hidden = true
+      progress.hidden = false
       try {
         await client.request('/auth/reauthenticate', 'POST', { password })
         if (signal.aborted || !client.active) return aborted()
@@ -65,6 +68,7 @@ export function confirmIdentity(client: IdentityClient, signal: AbortSignal): Pr
       } finally {
         pending = false
         if (!settled) {
+          progress.hidden = true
           submit.disabled = input.disabled = false
           input.focus()
         }

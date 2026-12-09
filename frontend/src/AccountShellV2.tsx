@@ -1,3 +1,5 @@
+import PixelIcon from './design-system/PixelIcon'
+import IdentityHeading from './IdentityHeading'
 import {
   useEffect,
   useRef,
@@ -6,9 +8,6 @@ import {
 } from 'react'
 
 import {
-  ShieldCheck,
-  LogOut,
-  UserRound,
   Monitor,
   Folder,
   LockKeyhole,
@@ -20,8 +19,6 @@ import {
   type IdentityWorkspace,
   type IdentitySessionItem,
 } from './apiV2'
-
-import { RuntimeLabel } from './RuntimeMetadata'
 
 function formatDate(value: number) {
   return new Date(value * 1000)
@@ -38,16 +35,14 @@ export default function AccountShellV2({
   client,
   onLogout,
   onPasswordChanged,
-  onOpenKnowledge,
-  onOpenAdmin,
-  onOpenSharing,
+  onBusyChange,
+  onDisplayNameChange,
 }: {
   client: IdentityClient
   onLogout: () => void
   onPasswordChanged: () => void
-  onOpenKnowledge?: () => void
-  onOpenAdmin?: () => void
-  onOpenSharing?: () => void
+  onBusyChange: (busy: boolean) => void
+  onDisplayNameChange: (name: string) => void
 }) {
   const [profile, setProfile] =
     useState<IdentityProfile | null>(null)
@@ -76,6 +71,7 @@ export default function AccountShellV2({
     if (!client.active) return
 
     setProfile(account)
+    onDisplayNameChange(account.display_name)
     setSpaces(workspaces)
     setSessions(activeSessions.items)
     setSessionCount(activeSessions.total)
@@ -114,7 +110,7 @@ export default function AccountShellV2({
         'visibilitychange', verify
       )
     }
-  }, [client])
+  }, [client, onDisplayNameChange])
 
   async function execute(
     operation: () => Promise<void>
@@ -123,6 +119,7 @@ export default function AccountShellV2({
 
     pending.current = true
     setBusy(true)
+    onBusyChange(true)
     setError('')
     setFeedback('')
 
@@ -138,6 +135,7 @@ export default function AccountShellV2({
       }
     } finally {
       pending.current = false
+      onBusyChange(false)
       if (client.active) setBusy(false)
     }
   }
@@ -155,6 +153,7 @@ export default function AccountShellV2({
 
       if (!client.active) return
       setProfile(updated)
+      onDisplayNameChange(updated.display_name)
       setFeedback('Perfil atualizado.')
     })
   }
@@ -239,73 +238,9 @@ export default function AccountShellV2({
   }
 
   return (
-    <main className="identity-shell-v2">
-      <header className="hud-panel identity-header-v2">
-        <div className="brand">
-          <img
-            src="/branding/villaz-logo.png"
-            alt="Logo oficial VillaZ"
-          />
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
-        <div>
-          <strong>
-            {profile?.display_name
-              ?? client.session.display_name}
-          </strong>
-          <p className="muted small">
-            {client.session.global_role === 'administrator'
-              ? 'Administrator' : 'Member'}
-          </p>
-        </div>
-
-        <button
-          className="hud-button"
-          disabled={busy}
-          onClick={onLogout}
-        >
-          <LogOut size={16} /> Sair
-        </button>
-      </header>
-
-      <p className="muted small">
-        <RuntimeLabel/>
-      </p>
-
-      {onOpenAdmin
-        && client.session.global_role === 'administrator'
-        && (
-        <button
-          className="hud-button primary"
-          disabled={busy}
-          onClick={onOpenAdmin}
-        >
-          <ShieldCheck size={16}/>
-          Administração
-        </button>
-      )}
-
-      {onOpenSharing && (
-        <button className="hud-button"
-          disabled={busy}
-          onClick={onOpenSharing}>
-          <Folder size={16}/>
-          Compartilhamento
-        </button>
-      )}
-
-      {onOpenKnowledge && (
-        <button className="hud-button"
-          disabled={busy}
-          onClick={onOpenKnowledge}>
-          Voltar ao conhecimento
-        </button>
-      )}
-
+    <>
+      <IdentityHeading title="Minha conta" icon="users"
+        subtitle={`${profile?.display_name ?? client.session.display_name} · ${client.session.global_role === 'administrator' ? 'Administrador' : 'Membro'}`} />
       {error && (
         <p className="error-panel" role="alert">
           {error}
@@ -324,7 +259,7 @@ export default function AccountShellV2({
         {profile && (
           <section className="hud-panel">
             <header className="panel-heading">
-              <UserRound size={16}/> Meu perfil
+              <PixelIcon name="settings" size={16}/> Meu perfil
             </header>
 
             <div className="panel-body">
@@ -495,47 +430,45 @@ export default function AccountShellV2({
                     Início: {formatDate(session.created_at)}
                   </p>
                   <p className="muted small">
+                    Expiração: {formatDate(session.absolute_expires)}
+                  </p>
+                  <p className="muted small">
                     Inatividade: {formatDate(session.idle_expires)}
                   </p>
                 </div>
 
                 <button
-                  className="hud-button"
+                  className="hud-button danger"
                   disabled={busy}
                   onClick={() => revoke(session)}
                 >
-                  Revogar
+                  <PixelIcon name="caution" /> Revogar
                 </button>
               </div>
             ))}
           </div>
         </section>
+        <section className="hud-panel">
+          <header className="panel-heading">
+            <PixelIcon name="security" size={16}/> Confirmar identidade
+          </header>
+          <div className="panel-body">
+            <form className="identity-form-v2"
+              onSubmit={reauthenticate}>
+              <label>
+                Senha atual
+                <input className="editor-input"
+                  name="password" type="password"
+                  autoComplete="current-password"
+                  maxLength={1024} required disabled={busy}/>
+              </label>
+              <button className="hud-button primary"
+                disabled={busy}>Confirmar identidade</button>
+            </form>
+          </div>
+        </section>
+
       </div>
-
-      <section className="hud-panel">
-        <header className="panel-heading">
-          <ShieldCheck size={16}/> Confirmar identidade
-        </header>
-        <div className="panel-body">
-          <form className="identity-form-v2"
-            onSubmit={reauthenticate}>
-            <label>
-              Senha atual
-              <input className="editor-input"
-                name="password" type="password"
-                autoComplete="current-password"
-                maxLength={1024} required disabled={busy}/>
-            </label>
-            <button className="hud-button primary"
-              disabled={busy}>Confirmar identidade</button>
-          </form>
-        </div>
-      </section>
-
-      <footer className="identity-footer-v2">
-        <ShieldCheck size={16}/>
-        <span>Identidade individual · API v2</span>
-      </footer>
-    </main>
+    </>
   )
 }

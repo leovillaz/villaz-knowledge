@@ -142,11 +142,19 @@ uvicorn.run('villaz_knowledge.api.main:app', host='127.0.0.1', port=int(sys.argv
     return origin
 
 
-def login(page, origin):
+def login(page, origin, mode):
     page.goto(origin)
     page.get_by_label("Senha", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="Entrar").click()
+    if mode != "baseline":
+        open_page(page, "Página sintética")
     expect(page.get_by_role("heading", name="Página sintética")).to_be_visible()
+
+
+def open_page(page, title):
+    page.get_by_role("navigation", name="Árvore de páginas").get_by_role(
+        "button", name=title, exact=True
+    ).click()
 
 
 def search(page, term):
@@ -238,7 +246,8 @@ def fixed_search(page):
     expect(page.get_by_role("menuitem", name="Reativar")).to_have_count(0)
     expect(page.locator(".project-card strong")).to_have_text(["Alfa arquivado", "Zeta ativo"])
 
-    page.get_by_role("button", name="Páginas", exact=True).click()
+    page.get_by_role("button", name="Início", exact=True).click()
+    open_page(page, "Página sintética")
     menu(page.locator(".page-header"), "Ações da página Página sintética", "Gerenciar conversas de origem")
     search(page, "Café")
     picker = page.get_by_role("combobox", name="Conversa para vincular")
@@ -321,6 +330,7 @@ def fixed_editor_and_tags(page):
 
     # A restauracao deve persistir apos recarregar.
     page.reload()
+    open_page(page, "Página sintética")
 
     expect(page.get_by_role(
         "heading", name="Página sintética"
@@ -366,75 +376,41 @@ def fixed_editor_and_tags(page):
 
 def fixed_trash(page):
     modal = page.get_by_role("dialog")
+    main = page.get_by_role("main")
+    trash = page.get_by_role("button", name="Lixeira", exact=True)
 
-    # Acesso permanente com paginas ativas.
-    page.get_by_role(
-        "button", name="Lixeira", exact=True
-    ).click()
+    # A lixeira é uma página do shell. A exclusão da página mantém a confirmação.
+    trash.click()
+    expect(main.get_by_role("heading", name="Lixeira", exact=True)).to_be_visible()
+    expect(main.get_by_text("Lixeira vazia.")).to_be_visible()
+    expect(modal).to_have_count(0)
+    open_page(page, "Página sintética")
 
-    expect(modal.get_by_text(
-        "Lixeira vazia."
-    )).to_be_visible()
-
-    page.keyboard.press("Escape")
-
-    # Exclusao da pagina atual.
     menu(
         page.locator(".page-header"),
         "Ações da página Página sintética",
         "Enviar à lixeira",
     )
-
     page.once("dialog", lambda confirm: confirm.accept())
+    modal.get_by_role("button", name="Enviar página atual à lixeira").click()
+    expect(modal).to_have_count(0)
+    expect(page.get_by_role("heading", name="Página móvel")).to_be_visible()
 
-    modal.get_by_role(
-        "button", name="Enviar página atual à lixeira"
-    ).click()
-
+    trash.click()
+    item = main.get_by_role("listitem").filter(has_text="Página sintética")
+    expect(item).to_be_visible()
     expect(modal).to_have_count(0)
 
-    expect(page.get_by_role(
-        "heading", name="Página móvel"
-    )).to_be_visible()
-
-    # Recuperacao pelo novo acesso permanente.
-    page.get_by_role(
-        "button", name="Lixeira", exact=True
-    ).click()
-
-    expect(modal.get_by_text(
-        "Página sintética", exact=True
-    )).to_be_visible()
-
     page.once("dialog", lambda confirm: confirm.accept())
-
-    modal.get_by_role(
-        "button", name="Recuperar", exact=True
-    ).click()
-
-    expect(modal).to_have_count(0)
-
-    expect(page.get_by_role(
-        "heading", name="Página sintética"
-    )).to_be_visible()
-
-    expect(page.get_by_text(
-        "Café já vinculado", exact=True
-    )).to_be_visible()
-
-    page.get_by_role(
-        "button", name="Lixeira", exact=True
-    ).click()
-
-    expect(modal.get_by_text(
-        "Lixeira vazia."
-    )).to_be_visible()
-
-    page.keyboard.press("Escape")
+    item.get_by_role("button", name="Recuperar", exact=True).click()
+    expect(main.get_by_text("Lixeira vazia.")).to_be_visible()
+    open_page(page, "Página sintética")
+    expect(page.get_by_role("heading", name="Página sintética")).to_be_visible()
+    expect(page.get_by_text("Café já vinculado", exact=True)).to_be_visible()
 
 
 def fixed_workspaces(page):
-    nav = page.get_by_role("navigation", name="Workspaces")
+    nav = page.get_by_role("complementary", name="Navegação do Notebook")
     page.get_by_role("button", name="Criar workspace").click()
     modal = page.get_by_role("dialog")
     modal.get_by_label("Nome do workspace").fill("Destino")
@@ -451,7 +427,8 @@ def fixed_workspaces(page):
     menu(page, "Ações do workspace Destino", "Renomear")
     modal.get_by_label("Novo nome").fill("Destino renomeado")
     modal.get_by_role("button", name="Renomear workspace").click()
-    expect(nav.get_by_role("button", name="Destino renomeado", exact=True)).to_be_visible()
+    expect(nav.get_by_role("combobox", name="Workspace")
+           .locator("option:checked")).to_have_text("Destino renomeado")
     expect(page.locator(".breadcrumbs")).to_contain_text("Destino renomeado")
     menu(page, "Ações do workspace Destino renomeado", "Excluir workspace vazio")
     expect(modal.get_by_role("button", name="Excluir workspace vazio")).to_be_disabled()
@@ -472,8 +449,8 @@ def fixed_workspaces(page):
     expect(trigger).to_be_focused()
     expect(page.get_by_role("menu")).to_have_count(0)
     menu(page, "Ações do workspace Destino renomeado", "Abrir lixeira")
-    expect(modal.get_by_text("Lixeira vazia.")).to_be_visible()
-    page.keyboard.press("Escape")
+    expect(page.get_by_role("main").get_by_text("Lixeira vazia.")).to_be_visible()
+    expect(modal).to_have_count(0)
 
     page.get_by_role("button", name="Alternar navegação").click()
     page.get_by_role("button", name="Criar workspace", exact=True).click()
@@ -481,13 +458,14 @@ def fixed_workspaces(page):
     modal.get_by_role("button", name="Criar workspace").click()
     expect(page.get_by_role("heading", name="Vazio")).to_be_visible()
     page.get_by_role("main").get_by_role("button", name="Abrir lixeira").click()
-    expect(modal.get_by_text("Lixeira vazia.")).to_be_visible()
-    page.keyboard.press("Escape")
+    expect(page.get_by_role("main").get_by_text("Lixeira vazia.")).to_be_visible()
+    expect(modal).to_have_count(0)
     page.get_by_role("button", name="Alternar navegação").click()
     menu(page, "Ações do workspace Vazio", "Excluir workspace vazio")
     modal.get_by_label("Digite o nome do workspace para confirmar").fill("Vazio")
     modal.get_by_role("button", name="Excluir workspace vazio").click()
     expect(modal).to_have_count(0)
+    page.get_by_role("main").get_by_role("button", name="Página móvel", exact=True).click()
     expect(page.get_by_role("heading", name="Página móvel")).to_be_visible()
 
 
@@ -500,7 +478,7 @@ def run(browser, mode):
         page.set_default_timeout(8000)
         page_errors = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
-        login(page, origin)
+        login(page, origin, mode)
         if mode == "fixed":
             fixed_search(page)
             fixed_editor_and_tags(page)

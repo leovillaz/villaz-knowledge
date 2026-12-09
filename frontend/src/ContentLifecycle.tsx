@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useKnowledgeApi } from './KnowledgeContext'
 
@@ -50,6 +51,7 @@ export function LifecycleConfirm({
   const pending = useRef(false)
   const path = `/workspaces/${encodeURIComponent(workspace)}/lifecycle/${operation}`
   const purge = operation === 'page-purge' || operation === 'trash-empty'
+  const destructive = purge || operation === 'page-trash' || operation === 'workspace-trash'
   const reauth = purge || operation === 'workspace-trash' || operation === 'workspace-restore'
   const requiredText = purge ? 'EXCLUIR'
     : operation === 'workspace-trash' ? preview?.workspace_name : undefined
@@ -139,23 +141,21 @@ export function LifecycleConfirm({
       )}
       <footer className="editor-actions">
         <button type="button" className="hud-button" disabled={busy} onClick={onCancel}>Fechar</button>
-        <button className={purge || operation === 'workspace-trash' ? 'hud-button danger' : 'hud-button primary'}
-          disabled={!valid || busy || completed}>{titles[operation]}</button>
+        <button className={destructive ? 'hud-button danger' : 'hud-button primary'}
+          disabled={!valid || busy || completed}>
+          {destructive && <PixelIcon name="caution" />}
+          {titles[operation]}
+        </button>
       </footer>
     </form>
   )
 }
 
-export function WorkspaceTrashDialog({ onClose, onRestored }: {
-  onClose: () => void
-  onRestored: () => Promise<void>
+export function LifecycleDialog({ title, ...props }: Omit<Parameters<typeof LifecycleConfirm>[0], 'onPending'> & {
+  title: string
 }) {
-  const { request } = useKnowledgeApi()
   const modal = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
-  const [items, setItems] = useState<{ id: string; name: string }[] | null>(null)
-  const [workspace, setWorkspace] = useState('')
-  const [error, setError] = useState('')
 
   useLayoutEffect(() => {
     const dialog = modal.current
@@ -163,45 +163,13 @@ export function WorkspaceTrashDialog({ onClose, onRestored }: {
     return () => { if (dialog?.open) dialog.close() }
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    request<{ id: string; name: string }[]>('/trashed-workspaces').then(result => {
-      if (!cancelled) setItems(result)
-    }).catch(err => {
-      if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao abrir a lixeira.')
-    })
-    return () => { cancelled = true }
-  }, [request])
-
   return (
-    <dialog ref={modal} className="create-dialog" aria-labelledby="workspace-trash-title"
+    <dialog ref={modal} className="create-dialog" aria-label={title}
       onCancel={event => {
         event.preventDefault()
-        if (!pending.current) onClose()
+        if (!pending.current) props.onCancel()
       }}>
-      <header className="panel-heading" id="workspace-trash-title">Workspaces excluídos</header>
-      {workspace ? (
-        <LifecycleConfirm workspace={workspace} operation="workspace-restore"
-          onPending={value => { pending.current = value }}
-          onCancel={() => setWorkspace('')}
-          onDone={async () => {
-            await onRestored()
-            onClose()
-          }} />
-      ) : (
-        <div className="create-body">
-          {error && <p className="error-panel" role="alert">{error}</p>}
-          {!items && !error && <p role="status">Carregando…</p>}
-          {items?.length === 0 && <p>Nenhum workspace descartado.</p>}
-          {items?.map(item => (
-            <div className="manage-item" key={item.id}>
-              <span>{item.name}</span>
-              <button className="hud-button" onClick={() => setWorkspace(item.id)}>Recuperar</button>
-            </div>
-          ))}
-          <button className="hud-button" onClick={onClose}>Fechar</button>
-        </div>
-      )}
+      <LifecycleConfirm {...props} onPending={value => { pending.current = value }} />
     </dialog>
   )
 }

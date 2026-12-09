@@ -1,13 +1,16 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Ellipsis } from 'lucide-react'
+import PixelIcon from './design-system/PixelIcon'
 
-export type MenuAction = { label: string; run: () => void; disabled?: boolean }
+export type MenuAction = { label: string; run: () => void; disabled?: boolean; danger?: boolean }
 
-export default function ContextMenu({ label, actions, disabled }: {
+export default function ContextMenu({ label, actions, disabled, icon, triggerClass = 'context-trigger' }: {
   label: string
   actions: MenuAction[]
   disabled?: boolean
+  icon?: ReactNode
+  triggerClass?: string
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -78,7 +81,7 @@ export default function ContextMenu({ label, actions, disabled }: {
 
   return (
     <>
-      <button type="button" ref={trigger} className="context-trigger" aria-label={label}
+      <button type="button" ref={trigger} className={triggerClass} aria-label={label}
         aria-haspopup="menu" aria-expanded={shown} disabled={disabled}
         onClick={() => shown ? close() : place()}
         onKeyDown={event => {
@@ -87,17 +90,19 @@ export default function ContextMenu({ label, actions, disabled }: {
             place()
           }
         }}>
-        <Ellipsis size={18} />
+        {icon ?? <Ellipsis size={18} />}
       </button>
       {shown && createPortal(
         <div ref={menu} className="context-menu" role="menu" aria-label={label}
           tabIndex={-1} style={position ?? undefined} onKeyDown={onKeyDown}>
           {actions.map(action => (
             <button key={action.label} type="button" role="menuitem" tabIndex={-1} disabled={action.disabled}
+              className={action.danger ? 'context-action-danger' : undefined}
               onClick={() => {
                 close(true)
                 action.run()
               }}>
+              {action.danger && <PixelIcon name="caution" />}
               {action.label}
             </button>
           ))}

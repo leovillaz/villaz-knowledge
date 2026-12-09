@@ -5,8 +5,7 @@ import {
   Bold, Italic, Heading2, List, ListChecks,
   Code, Quote, Table2, Save, X,
 } from 'lucide-react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import KnowledgeMarkdown from './KnowledgeMarkdown'
 import { ApiError, type Page } from './api'
 import { formatMarkdownList } from './markdownLists'
 import { savePage } from './mutations'
@@ -170,7 +169,7 @@ export default function Editor({
   }
 
   return (
-    <section className="hud-panel">
+    <section className="hud-panel notebook-editor">
       <header className="panel-heading">
         EDITOR MARKDOWN
         <span className="editor-revision">
@@ -192,7 +191,7 @@ export default function Editor({
           onChange={e => setTitle(e.target.value)}
         />
 
-        <div className="editor-controls">
+        <div className="editor-controls" role="group" aria-label="Modo de edição Markdown">
           {([
             ['edit', 'Editar'],
             ['preview', 'Visualizar'],
@@ -201,6 +200,8 @@ export default function Editor({
             <button
               key={id}
               className={`hud-button ${mode === id ? 'active' : ''}`}
+              type="button"
+              aria-pressed={mode === id}
               onClick={() => setMode(id)}
             >
               {label}
@@ -209,7 +210,7 @@ export default function Editor({
         </div>
 
         {mode !== 'preview' && (
-          <div className="editor-toolbar">
+          <div className="editor-toolbar" role="group" aria-label="Formatação Markdown">
             {tools.map(tool => (
               <button
                 key={tool.label}
@@ -242,20 +243,7 @@ export default function Editor({
           )}
 
           {mode !== 'edit' && (
-            <div className="markdown-content editor-preview">
-              <Markdown
-                skipHtml
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  img: ({ alt }) =>
-                    <span>[Imagem: {alt || 'anexo'}]</span>,
-                  a: ({ children }) =>
-                    <span className="markdown-link">{children}</span>,
-                }}
-              >
-                {content || '_Página sem conteúdo._'}
-              </Markdown>
-            </div>
+            <KnowledgeMarkdown className="editor-preview" content={content} />
           )}
         </div>
 
@@ -275,7 +263,7 @@ export default function Editor({
         <footer className="editor-actions">
           <span className="muted small" role="status">
             {saving
-              ? 'Salvando...'
+              ? 'Salvando…'
               : dirty
                 ? 'Alterações não salvas'
                 : 'Todas as alterações salvas'}

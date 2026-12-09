@@ -1,3 +1,5 @@
+import PixelIcon from './design-system/PixelIcon'
+import { NotebookLoginBrand } from './design-system/ApplicationShell'
 import {
   useCallback,
   useEffect,
@@ -294,23 +296,12 @@ export default function AuthenticationV2() {
     Boolean(client?.session.must_change_password)
 
   return (
-    <main className="login-screen">
+    <main className="login-screen notebook-auth">
       <section
-        className="hud-panel login-panel"
+        className="hud-panel login-panel notebook-login"
         aria-labelledby="login-title"
       >
-        <div className="brand">
-          <img
-            src="/branding/villaz-logo.png"
-            alt="Logo oficial VillaZ"
-          />
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
-        <div className="hud-divider"/>
+        <NotebookLoginBrand wordmark />
 
         <h1 id="login-title">
           {restricted
@@ -325,6 +316,7 @@ export default function AuthenticationV2() {
             key="password-change"
             className="identity-form-v2"
             onSubmit={changeTemporaryPassword}
+            aria-busy={busy}
           >
             <p className="muted small">
               Defina uma senha pessoal para continuar.
@@ -382,7 +374,7 @@ export default function AuthenticationV2() {
               disabled={busy}
             >
               <LockKeyhole size={16}/>
-              Alterar senha
+              {busy ? 'Processando…' : 'Alterar senha'}
             </button>
 
             <button
@@ -399,11 +391,13 @@ export default function AuthenticationV2() {
             key="identity-login"
             className="identity-form-v2"
             onSubmit={login}
+            aria-busy={busy}
           >
             <label>
-              Usuário
+              <span className="notebook-field-label"><PixelIcon name="users" /> Usuário</span>
               <input
                 className="editor-input"
+                placeholder="Digite seu usuário"
                 name="username"
                 autoComplete="username"
                 autoCapitalize="none"
@@ -417,9 +411,10 @@ export default function AuthenticationV2() {
             </label>
 
             <label>
-              Senha
+              <span className="notebook-field-label"><PixelIcon name="security" /> Senha</span>
               <input
                 className="editor-input"
+                placeholder="Digite sua senha"
                 name="password"
                 type="password"
                 autoComplete="current-password"
@@ -447,9 +442,9 @@ export default function AuthenticationV2() {
           </form>
         )}
 
-        <p className="muted small">
-          <RuntimeLabel/>
-        </p>
+        <footer className="notebook-auth-runtime muted small">
+          <PixelIcon name="security" /> <RuntimeLabel/>
+        </footer>
       </section>
     </main>
   )

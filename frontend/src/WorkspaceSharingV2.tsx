@@ -1,3 +1,5 @@
+import PixelIcon from './design-system/PixelIcon'
+import IdentityHeading from './IdentityHeading'
 import {
   useEffect,
   useRef,
@@ -6,17 +8,11 @@ import {
 } from 'react'
 
 import {
-  ArrowLeft,
-  Users,
-} from 'lucide-react'
-
-import {
   type IdentityClient,
   type IdentityWorkspace,
   V2ApiError,
 } from './apiV2'
 
-import AuditPanelV2 from './AuditPanelV2'
 import { useContextualRequest } from './ContextualReauthentication'
 
 type MemberRole = 'owner' | 'editor' | 'viewer'
@@ -48,13 +44,16 @@ function message(error: unknown) {
 
 export default function WorkspaceSharingV2({
   client,
-  onBack,
+  selected,
+  onSelect,
+  onWorkspacesUpdated,
 }: {
   client: IdentityClient
-  onBack: () => void
+  selected: string
+  onSelect: (id: string) => void
+  onWorkspacesUpdated?: (items: IdentityWorkspace[]) => void
 }) {
   const [epoch, setEpoch] = useState(0)
-  const [selected, setSelected] = useState('')
   const [feedback, setFeedback] = useState('')
 
   const [state, setState] = useState<{
@@ -75,10 +74,7 @@ export default function WorkspaceSharingV2({
 
       setState({ epoch, items: owned })
 
-      setSelected(old =>
-        owned.some(item => item.id === old)
-          ? old : owned[0]?.id || ''
-      )
+      if (epoch > 0) onWorkspacesUpdated?.(items)
 
     }).catch(error => {
       if (!cancelled && client.active) {
@@ -93,7 +89,7 @@ export default function WorkspaceSharingV2({
       cancelled = true
     }
 
-  }, [client, epoch])
+  }, [client, epoch, onWorkspacesUpdated])
 
   const current = state?.epoch === epoch
     ? state : undefined
@@ -110,25 +106,9 @@ export default function WorkspaceSharingV2({
   }
 
   return (
-    <main className="identity-shell-v2">
-      <header className="hud-panel identity-header-v2">
-        <div>
-          <h2>
-            <Users size={20}/> Compartilhamento
-          </h2>
-
-          <p className="muted small">
-            VILLAZ KNOWLEDGE · WORKSPACE ACCESS
-          </p>
-        </div>
-
-        <button
-          className="hud-button"
-          onClick={onBack}
-        >
-          <ArrowLeft size={16}/> Minha conta
-        </button>
-      </header>
+    <>
+      <IdentityHeading title="Compartilhamento" icon="workspace"
+        subtitle="Gerencie as permissões dos workspaces de sua propriedade." />
 
       {feedback && (
         <p role="status">{feedback}</p>
@@ -145,24 +125,25 @@ export default function WorkspaceSharingV2({
       )}
 
       {current?.items?.length === 0 && (
-        <p>
+        <p className="identity-empty muted">
           Você não é proprietário de nenhum workspace.
         </p>
       )}
 
       {Boolean(current?.items?.length) && (
-        <section className="hud-panel">
-          <div className="panel-body">
+        <section className="hud-panel identity-data-panel">
+          <div className="panel-body identity-form-v2">
             <label>
               Workspace de sua propriedade
               <select
                 className="manage-select"
-                value={selected}
+                value={workspace?.id ?? ''}
                 onChange={event => {
-                  setSelected(event.target.value)
+                  onSelect(event.target.value)
                   setFeedback('')
                 }}
               >
+                {!workspace && <option value="" disabled>Selecione um workspace de sua propriedade</option>}
                 {current?.items?.map(item => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -182,7 +163,7 @@ export default function WorkspaceSharingV2({
           onChanged={changed}
         />
       )}
-    </main>
+    </>
   )
 }
 
@@ -409,159 +390,161 @@ function MembersPanel({
         <p role="status">{feedback}</p>
       )}
 
-      <section className="hud-panel">
-        <header className="panel-heading">
-          Adicionar membro
-        </header>
+      <div className="sharing-grid-v2">
+        <section className="hud-panel">
+          <header className="panel-heading">
+            Adicionar membro
+          </header>
 
-        <div className="panel-body">
-          <form
-            className="identity-form-v2"
-            onSubmit={lookup}
-          >
-            <label>
-              Username para compartilhar
-              <input
-                name="username"
-                className="editor-input"
-                required
-                minLength={3}
-                maxLength={64}
-                disabled={busy}
-                onChange={() => setCandidate(null)}
-              />
-            </label>
-
-            <button
-              className="hud-button"
-              disabled={busy || !snapshot}
+          <div className="panel-body">
+            <form
+              className="identity-form-v2"
+              onSubmit={lookup}
             >
-              Localizar usuário
-            </button>
-          </form>
+              <label>
+                Username para compartilhar
+                <input
+                  name="username"
+                  className="editor-input"
+                  required
+                  minLength={3}
+                  maxLength={64}
+                  disabled={busy}
+                  onChange={() => setCandidate(null)}
+                />
+              </label>
 
-          {candidate && (
-            <div className="admin-card-v2">
-              <strong>{candidate.display_name}</strong>
-              <p>{candidate.username}</p>
+              <button
+                className="hud-button"
+                disabled={busy || !snapshot}
+              >
+                Localizar usuário
+              </button>
+            </form>
 
-              {existing ? (
-                <p>Este usuário já possui acesso.</p>
-              ) : (
-                <>
-                  <label>
-                    Permissão
-                    <select
-                      className="manage-select"
-                      value={role}
-                      disabled={busy}
-                      onChange={event =>
-                        setRole(
-                          event.target.value as
-                            'editor' | 'viewer'
-                        )
+            {candidate && (
+              <div className="admin-card-v2">
+                <strong>{candidate.display_name}</strong>
+                <p>{candidate.username}</p>
+
+                {existing ? (
+                  <p>Este usuário já possui acesso.</p>
+                ) : (
+                  <>
+                    <label>
+                      Permissão
+                      <select
+                        className="manage-select"
+                        value={role}
+                        disabled={busy}
+                        onChange={event =>
+                          setRole(
+                            event.target.value as
+                              'editor' | 'viewer'
+                          )
+                        }
+                      >
+                        <option value="viewer">Viewer</option>
+                        <option value="editor">Editor</option>
+                      </select>
+                    </label>
+
+                    <button
+                      className="hud-button primary"
+                      disabled={busy || !snapshot}
+                      onClick={() =>
+                        updateMember(candidate, role)
                       }
                     >
-                      <option value="viewer">Viewer</option>
-                      <option value="editor">Editor</option>
-                    </select>
-                  </label>
-
-                  <button
-                    className="hud-button primary"
-                    disabled={busy || !snapshot}
-                    onClick={() =>
-                      updateMember(candidate, role)
-                    }
-                  >
-                    Compartilhar workspace
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="hud-panel">
-        <header className="panel-heading">
-          <Users size={16}/> Membros
-        </header>
-
-        <div className="panel-body">
-          {!snapshot && (
-            <p>Carregando membros…</p>
-          )}
-
-          {snapshot?.items.map(member => (
-            <article
-              className="admin-card-v2"
-              key={member.principal_id}
-            >
-              <div className="identity-row-v2">
-                <div>
-                  <strong>{member.username}</strong>
-
-                  <p>{member.display_name}</p>
-
-                  <p className="muted small">
-                    {member.status === 'active'
-                      ? 'Ativo' : 'Desativado'}
-                  </p>
-                </div>
-
-                <strong>{member.role}</strong>
+                      Compartilhar workspace
+                    </button>
+                  </>
+                )}
               </div>
+            )}
+          </div>
+        </section>
 
-              {member.role !== 'owner' && (
-                <div className="editor-controls">
-                  <button
-                    className="hud-button"
-                    disabled={
-                      busy || member.status !== 'active'
-                    }
-                    onClick={() => updateMember(
-                      member,
-                      member.role === 'viewer'
-                        ? 'editor' : 'viewer',
-                    )}
-                  >
-                    {member.role === 'viewer'
-                      ? 'Alterar para Editor'
-                      : 'Alterar para Viewer'}
-                  </button>
+        <section className="hud-panel">
+          <header className="panel-heading">
+            <PixelIcon name="users" size={16}/> Membros
+          </header>
 
-                  <button
-                    className="hud-button danger"
-                    disabled={busy}
-                    onClick={() => removeMember(member)}
-                  >
-                    Remover acesso
-                  </button>
+          <div className="panel-body">
+            {!snapshot && (
+              <p role="status">Carregando membros…</p>
+            )}
 
-                  <button
-                    className="hud-button danger"
-                    disabled={
-                      busy || member.status !== 'active'
-                    }
-                    onClick={() => transfer(member)}
-                  >
-                    Transferir propriedade
-                  </button>
+            {snapshot?.items.map(member => (
+              <article
+                className="admin-card-v2"
+                key={member.principal_id}
+              >
+                <div className="identity-row-v2">
+                  <div>
+                    <strong>{member.username}</strong>
+
+                    <p className="muted small">{member.display_name}</p>
+
+                    <p className="muted small">
+                      {member.status === 'active'
+                        ? 'Ativo' : 'Desativado'}
+                    </p>
+                  </div>
+
+                  <span className="identity-badge identity-badge-accent">
+                    {{ owner: 'Proprietário', editor: 'Editor', viewer: 'Leitor' }[member.role]}
+                  </span>
                 </div>
-              )}
-            </article>
-          ))}
 
-          {snapshot && (
-            <p className="muted small">
-              ACL version: {snapshot.acl_version}
-            </p>
-          )}
-        </div>
-      </section>
+                {member.role !== 'owner' && (
+                  <div className="editor-controls">
+                    <button
+                      className="hud-button"
+                      disabled={
+                        busy || member.status !== 'active'
+                      }
+                      onClick={() => updateMember(
+                        member,
+                        member.role === 'viewer'
+                          ? 'editor' : 'viewer',
+                      )}
+                    >
+                      {member.role === 'viewer'
+                        ? 'Alterar para Editor'
+                        : 'Alterar para Viewer'}
+                    </button>
 
-      <AuditPanelV2 client={client} path={`${path}/audit`}/>
+                    <button
+                      className="hud-button danger"
+                      disabled={busy}
+                      onClick={() => removeMember(member)}
+                    >
+                      <PixelIcon name="caution" /> Remover acesso
+                    </button>
+
+                    <button
+                      className="hud-button danger"
+                      disabled={
+                        busy || member.status !== 'active'
+                      }
+                      onClick={() => transfer(member)}
+                    >
+                      <PixelIcon name="caution" /> Transferir propriedade
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+
+            {snapshot && (
+              <p className="muted small">
+                ACL version: {snapshot.acl_version}
+              </p>
+            )}
+          </div>
+        </section>
+      </div>
     </>
   )
 }

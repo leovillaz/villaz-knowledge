@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { useKnowledgeApi } from './KnowledgeContext'
 import { LifecycleConfirm } from './ContentLifecycle'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
@@ -186,7 +187,10 @@ export default function WorkspaceDialog({ active, operation, workspace, others, 
           <footer className="editor-actions">
             <button className="hud-button" type="button" disabled={busy} onClick={onClose}>Cancelar</button>
             <button className={`hud-button ${operation === 'delete' ? 'danger' : 'primary'}`}
-              disabled={busy || !valid}>{busy ? 'Processando…' : titles[operation]}</button>
+              disabled={busy || !valid}>
+              {operation === 'delete' && <PixelIcon name="caution" />}
+              {busy ? 'Processando…' : titles[operation]}
+            </button>
           </footer>
         </div>
       </form>

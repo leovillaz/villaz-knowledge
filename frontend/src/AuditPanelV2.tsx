@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { ClipboardList, RefreshCw } from 'lucide-react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { Check, MoveHorizontal, RefreshCw, ShieldAlert } from 'lucide-react'
+import PixelIcon from './design-system/PixelIcon'
 import { type Collection, type IdentityClient } from './apiV2'
 import { needsReauthentication, useContextualRequest } from './ContextualReauthentication'
 
@@ -55,6 +56,7 @@ function params(filters: typeof defaults, offset: number) {
 export default function AuditPanelV2({client, path, administrative = false, refresh = 0}: {
   client: IdentityClient; path: string; administrative?: boolean; refresh?: number;
 }) {
+  const scrollHintId = useId()
   const request = useContextualRequest(client)
   const [draft, setDraft] = useState(defaults)
   const [filters, setFilters] = useState(defaults)
@@ -99,35 +101,120 @@ export default function AuditPanelV2({client, path, administrative = false, refr
     if (draft.from && draft.to && draft.from > draft.to) { setFormError('A data inicial deve ser anterior ou igual à data final.'); return }
     setFormError(''); setFilters({...draft, q:draft.q.trim()}); setOffset(0); setEpoch(old=>old+1)
   }
-  return <section className="hud-panel">
-    <header className="panel-heading"><ClipboardList size={16}/>{administrative ? 'Auditoria administrativa' : 'Auditoria do workspace'}</header>
-    <div className="panel-body audit-panel-v2">
-      <p className="muted small">{administrative ? 'Eventos administrativos e de segurança. Eventos privados de workspaces não são incluídos.' : 'Histórico de atividades deste workspace.'} Nomes correspondem ao cadastro atual.</p>
-      <form className="audit-filters-v2" onSubmit={apply}>
-        <label>Usuário ou código<input className="editor-input" value={draft.q} maxLength={200} onChange={e=>setDraft({...draft,q:e.target.value})}/></label>
-        <label>Evento<select className="manage-select" value={draft.action} onChange={e=>setDraft({...draft,action:e.target.value})}><option value="">Todos</option>{Object.entries(labels).map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
-        <label>Resultado<select className="manage-select" value={draft.result} onChange={e=>setDraft({...draft,result:e.target.value})}><option value="">Todos</option><option value="success">Sucesso</option><option value="denied">Negado</option></select></label>
-        <label>De<input type="date" className="editor-input" value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></label>
-        <label>Até<input type="date" className="editor-input" value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/></label>
-        <div className="editor-controls"><button className="hud-button primary" disabled={loading}>Filtrar</button><button type="button" className="hud-button" disabled={loading} onClick={()=>{setDraft(defaults);setFilters(defaults);setOffset(0);setFormError('');setEpoch(old=>old+1)}}>Limpar</button></div>
-      </form>
-      {formError && <p role="alert" className="error-panel">{formError}</p>}
-      {error && <p role="alert" className="error-panel">{error}</p>}
-      {challenge && <button className="hud-button primary" disabled={loading} onClick={()=>void authorize()}>Confirmar identidade para consultar auditoria</button>}
-      {loading && <p role="status">Carregando auditoria…</p>}
-      {data && <>
-        <div className="identity-row-v2"><strong>{data.total} {data.total===1?'evento':'eventos'}</strong><span className="muted small">Total dos filtros aplicados</span>{data.counts && <><span className="success">{data.counts.success} sucesso</span><span className="audit-denied-v2">{data.counts.denied} negado(s)</span></>}</div>
-        <div className="audit-scroll-v2"><table className="audit-table-v2"><thead><tr><th>Data e hora</th><th>Responsável</th><th>Atividade / alvo</th><th>Resultado</th><th>Detalhes</th></tr></thead>
-          <tbody>{data.items.map(event=><tr key={event.id}>
-            <td>{new Date(event.occurred_at*1000).toLocaleString('pt-BR')}</td>
-            <td>{event.actor_username ?? (event.actor_id ? 'Identidade não resolvida' : 'Não identificado')}{event.actor_display_name && event.actor_display_name !== event.actor_username && <small>{event.actor_display_name}</small>}</td>
-            <td><strong>{describe(event)}</strong>{event.target_username && <small>{event.target_username}</small>}</td>
-            <td><span className={event.result==='success'?'success':'audit-denied-v2'}>{event.result==='success'?'Sucesso':event.result==='denied'?'Negado':event.result}</span></td>
-            <td><details><summary>Ver</summary><dl><dt>Evento</dt><dd>{event.action}</dd><dt>Ator</dt><dd>{event.actor_id ?? '—'}</dd><dt>Alvo</dt><dd>{event.target_id ?? '—'}</dd><dt>Correlação</dt><dd>{event.correlation_id}</dd></dl></details></td>
-          </tr>)}</tbody></table></div>
-        {!data.items.length && <p>Nenhum evento encontrado.</p>}
-        <div className="editor-controls"><span className="muted small">{data.total?`${offset+1}–${offset+data.items.length} de ${data.total}`:'0 registros'}</span><button className="hud-button" disabled={offset===0} onClick={()=>setOffset(old=>Math.max(0,old-PAGE))}>Anterior</button><button className="hud-button" disabled={offset+PAGE>=data.total} onClick={()=>setOffset(old=>old+PAGE)}>Próxima</button><button className="hud-button" onClick={()=>setEpoch(old=>old+1)}><RefreshCw size={14}/> Atualizar auditoria</button></div>
-      </>}
-    </div>
-  </section>
+  return (
+    <section className="hud-panel identity-data-panel">
+      <header className="panel-heading">
+        <PixelIcon name="history" />
+        {administrative ? 'Auditoria administrativa' : 'Auditoria do workspace'}
+      </header>
+      <div className="panel-body audit-panel-v2">
+        <p className="muted small">
+          {administrative ? 'Eventos administrativos e de segurança.' : 'Histórico de atividades deste workspace.'}
+          {' '}Os nomes correspondem ao cadastro atual.
+        </p>
+        <form className="audit-filters-v2" onSubmit={apply} aria-label="Filtros de auditoria">
+          <label>Usuário ou código
+            <input className="editor-input" value={draft.q} maxLength={200}
+              onChange={event => setDraft({ ...draft, q: event.target.value })} />
+          </label>
+          <label>Evento
+            <select className="manage-select" value={draft.action}
+              onChange={event => setDraft({ ...draft, action: event.target.value })}>
+              <option value="">Todos</option>
+              {Object.entries(labels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          <label>Resultado
+            <select className="manage-select" value={draft.result}
+              onChange={event => setDraft({ ...draft, result: event.target.value })}>
+              <option value="">Todos</option><option value="success">Sucesso</option><option value="denied">Negado</option>
+            </select>
+          </label>
+          <label>De<input type="date" className="editor-input" value={draft.from}
+            onChange={event => setDraft({ ...draft, from: event.target.value })}/></label>
+          <label>Até<input type="date" className="editor-input" value={draft.to}
+            onChange={event => setDraft({ ...draft, to: event.target.value })}/></label>
+          <div className="editor-controls">
+            <button className="hud-button primary" disabled={loading}>Filtrar</button>
+            <button type="button" className="hud-button" disabled={loading} onClick={() => {
+              setDraft(defaults)
+              setFilters(defaults)
+              setOffset(0)
+              setFormError('')
+              setEpoch(old => old + 1)
+            }}>Limpar</button>
+          </div>
+        </form>
+        {formError && <p role="alert" className="error-panel">{formError}</p>}
+        {error && <div className="error-panel" role="alert">
+          <p>{error}</p>
+          {!challenge && <button type="button" className="hud-button" onClick={() => setEpoch(old => old + 1)}>
+            Tentar auditoria novamente
+          </button>}
+        </div>}
+        {challenge && <button className="hud-button primary" disabled={loading} onClick={() => void authorize()}>
+          <PixelIcon name="security" /> Confirmar identidade para consultar auditoria
+        </button>}
+        {loading && <p role="status">Carregando auditoria…</p>}
+        {data && <>
+          <div className="identity-audit-summary">
+            <strong>{data.total} {data.total === 1 ? 'evento' : 'eventos'}</strong>
+            <span className="muted small">Total dos filtros aplicados</span>
+            {data.counts && <>
+              <span className="identity-badge identity-badge-success">{data.counts.success} sucesso</span>
+              <span className="identity-badge identity-badge-danger">{data.counts.denied} negado(s)</span>
+            </>}
+          </div>
+
+          {data.items.length ? (
+            <div className="audit-results">
+              <p className="audit-scroll-hint" id={scrollHintId}>
+                <MoveHorizontal size={16} aria-hidden="true" />
+                Role para o lado para ver Resultado e Detalhes.
+              </p>
+              <div className="identity-table-scroll" tabIndex={0} role="region"
+                aria-label="Resultados da auditoria" aria-describedby={scrollHintId}>
+                <table className="identity-table audit-table-v2" aria-label="Eventos de auditoria">
+                  <thead><tr><th scope="col">Data e hora</th><th scope="col">Responsável</th>
+                    <th scope="col">Atividade / alvo</th><th scope="col">Resultado</th><th scope="col">Detalhes</th></tr></thead>
+                  <tbody>{data.items.map(event => (
+                    <tr key={event.id}>
+                      <td>{new Date(event.occurred_at * 1000).toLocaleString('pt-BR')}</td>
+                      <td>
+                        {event.actor_username ?? (event.actor_id ? 'Identidade não resolvida' : 'Não identificado')}
+                        {event.actor_display_name && event.actor_display_name !== event.actor_username &&
+                          <small>{event.actor_display_name}</small>}
+                      </td>
+                      <td><strong>{describe(event)}</strong>
+                        {event.target_username && <small>{event.target_username}</small>}
+                      </td>
+                      <td>
+                        {event.result === 'success' ? <span className="identity-badge identity-badge-success">
+                          <Check size={14} aria-hidden="true" /> Sucesso
+                        </span> : event.result === 'denied' ? <span className="identity-badge identity-badge-danger">
+                          <ShieldAlert size={14} aria-hidden="true" /> Negado
+                        </span> : event.result}
+                      </td>
+                      <td><details><summary>Ver detalhes</summary><dl>
+                        <dt>Evento</dt><dd>{event.action}</dd>
+                        <dt>Ator</dt><dd>{event.actor_id ?? '—'}</dd>
+                        <dt>Alvo</dt><dd>{event.target_id ?? '—'}</dd>
+                        <dt>Correlação</dt><dd>{event.correlation_id}</dd>
+                      </dl></details></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </div>
+          ) : <p className="identity-empty muted">Nenhum evento encontrado.</p>}
+          <div className="editor-controls identity-pagination">
+            <span className="muted small">{data.total ? `${offset + 1}–${offset + data.items.length} de ${data.total}` : '0 registros'}</span>
+            <button className="hud-button" disabled={offset === 0} onClick={() => setOffset(old => Math.max(0, old - PAGE))}>Anterior</button>
+            <button className="hud-button" disabled={offset + PAGE >= data.total} onClick={() => setOffset(old => old + PAGE)}>Próxima</button>
+            <button className="hud-button" onClick={() => setEpoch(old => old + 1)}><RefreshCw size={14}/> Atualizar auditoria</button>
+          </div>
+        </>}
+      </div>
+    </section>
+  )
 }

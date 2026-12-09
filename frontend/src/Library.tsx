@@ -1,31 +1,23 @@
+import PixelIcon from './design-system/PixelIcon'
 import { useKnowledgeApi } from './KnowledgeContext'
 import {
   useEffect, useRef, useState,
-  type FormEvent, type ReactNode,
+  type FormEvent,
 } from 'react'
 
 import {
-  FolderKanban, MessageSquare,
   Plus, Archive, ArrowLeft, Save, X,
 } from 'lucide-react'
 
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import KnowledgeMarkdown from './KnowledgeMarkdown'
 import { ApiError, type Workspace } from './api'
 import ContextMenu from './ContextMenu'
+import ProjectCards, { type Project } from './ProjectCards'
 import ConversationLinkDialog from './ConversationLinkDialog'
 import {
   ConversationPicker, ConversationResultsStatus, ConversationSearch, useConversationResults,
   type Conversation,
 } from './ConversationSearch'
-
-type Project = {
-  id: string
-  name: string
-  description: string | null
-  updated_at: string
-  status: 'active' | 'archived'
-}
 
 type Message = {
   node_id: string
@@ -55,9 +47,9 @@ type ProjectDetail = {
 
 type Props = {
   active: boolean
-  navigation: ReactNode
   view: 'projects' | 'conversations'
   initialConversation: string
+  initialProject: string | null
   workspaces: Workspace[]
   onOpenPage: (workspace: string, id: string) => void
   onOpenConversation: (id: string) => void
@@ -65,29 +57,10 @@ type Props = {
 
 const enc = encodeURIComponent
 
-function SafeContent({ text }: { text: string }) {
-  return (
-    <div className="markdown-content message-content">
-      <Markdown
-        skipHtml
-        remarkPlugins={[remarkGfm]}
-        components={{
-          img: ({ alt }) =>
-            <span>[Imagem: {alt || 'anexo'}]</span>,
-          a: ({ children }) =>
-            <span className="markdown-link">{children}</span>,
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  )
-}
-
 export default function Library(props: Props) {
   const { request, v2, workspace, canEdit } = useKnowledgeApi()
-  const [projects, setProjects] = useState<Project[]>([])
-  const [projectId, setProjectId] = useState('')
+  const [projects, setProjects] = useState<Project[] | null>(null)
+  const [projectId, setProjectId] = useState(props.view === 'projects' ? props.initialProject ?? '' : '')
   const [project, setProject] = useState<ProjectDetail | null>(null)
   const [focusAssociations, setFocusAssociations] = useState(false)
   const associations = useRef<HTMLHeadingElement>(null)
@@ -111,7 +84,7 @@ export default function Library(props: Props) {
   const [description, setDescription] = useState('')
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState('')
   const [expectedAcl, setExpectedAcl] = useState<number | undefined>()
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(props.view === 'projects' && props.initialProject === '' && canEdit)
 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -297,12 +270,10 @@ export default function Library(props: Props) {
       ]} />
   }
 
-  const sortedProjects = [...projects].sort((first, second) =>
-    Number(first.status === 'archived') - Number(second.status === 'archived'))
   const path = conversation?.paths[branch] || []
 
   return (
-    <div className="library">
+    <div className={`library library-${props.view}`}>
 
       {link && (
         <ConversationLinkDialog active={props.active} kind={link.kind} conversation={link.conversation}
@@ -314,10 +285,9 @@ export default function Library(props: Props) {
       {feedback && <p role="status" className="success">{feedback}</p>}
 
       <header className="library-heading">
-        {props.navigation}
         {props.view === 'projects'
-          ? <FolderKanban size={30} />
-          : <MessageSquare size={30} />}
+          ? <PixelIcon name="projects" size={32} illustrated />
+          : <PixelIcon name="conversation" size={32} illustrated />}
 
         <div>
           <h1>
@@ -325,9 +295,7 @@ export default function Library(props: Props) {
               ? 'Projetos'
               : 'Conversas'}
           </h1>
-          <span className="muted small">
-            KNOWLEDGE LIBRARY
-          </span>
+          {workspace && <span className="muted small">{workspace.name}</span>}
         </div>
 
         {props.view === 'projects' && (
@@ -403,25 +371,11 @@ export default function Library(props: Props) {
               </footer>
             </form>
           ) : (
-            <div className="project-grid">
-              {sortedProjects.map(p => (
-                <div className={`hud-panel project-entry ${p.status === 'archived' ? 'archived-project' : ''} ${projectId === p.id ? 'selected' : ''}`}
-                  key={p.id}>
-                  <button className="project-card" onClick={() => {
-                    setProjectId(p.id)
-                    setError('')
-                  }}>
-                    {p.status === 'archived' ? <Archive size={25} /> : <FolderKanban size={25} />}
-                    <strong>{p.name}</strong>
-                    <span className="muted">{p.description || 'Sem descrição'}</span>
-                    <small className={p.status === 'active' ? 'success' : 'archived-label'}>
-                      {p.status === 'active' ? 'ATIVO' : 'ARQUIVADO'}
-                    </small>
-                  </button>
-                  {projectMenu(p)}
-                </div>
-              ))}
-            </div>
+            projects?.length ? <ProjectCards projects={projects} selected={projectId} renderMenu={projectMenu}
+              onOpen={item => { setProjectId(item.id); setError('') }} />
+              : !error && <p className="knowledge-state muted" role="status">
+                {projects === null ? 'Carregando projetos…' : 'Nenhum projeto neste catálogo.'}
+              </p>
           )}
 
           {!editing && shownProject && currentProject && (
@@ -509,16 +463,18 @@ export default function Library(props: Props) {
           <div className="conversation-grid">
             <section className="hud-panel">
               <header className="panel-heading">
-                ACERVO // {catalog.total} REGISTROS
+                <PixelIcon name="conversation" /> Acervo importado
+                <span className="catalog-total">{catalog.total}</span>
               </header>
 
               <div className="panel-body">
                 {catalog.items.map(c => (
                   <div className="context-row conversation-entry" key={JSON.stringify([c.id, c.node_id])}>
-                    <button className={`search-result ${
+                    <button type="button" aria-current={conversationId === c.id && target?.node_id === c.node_id || undefined}
+                      className={`search-result ${
                       conversationId === c.id && target?.node_id === c.node_id ? 'active-revision' : ''
                     }`} onClick={() => selectConversation(c)}>
-                      <strong>{c.title || 'Sem título'}</strong>
+                      <strong><PixelIcon name="conversation" /> {c.title || 'Sem título'}</strong>
                       {c.excerpt && <span>{c.excerpt}</span>}
                     </button>
                     {conversationMenu(c)}
@@ -531,8 +487,7 @@ export default function Library(props: Props) {
 
             <section className="hud-panel">
               <header className="panel-heading">
-                <MessageSquare size={16} />
-                CONVERSA ORIGINAL
+                <PixelIcon name="conversation" /> Conversa original
               </header>
 
               {conversation ? (
@@ -603,8 +558,8 @@ export default function Library(props: Props) {
                               : message.role || 'MENSAGEM'}
                         </div>
 
-                        <SafeContent
-                          text={message.text_content || ''}
+                        <KnowledgeMarkdown className="message-content"
+                          content={message.text_content || ''}
                         />
                       </article>
                     ))}

@@ -1,3 +1,7 @@
+import PixelIcon from './design-system/PixelIcon'
+import IdentityHeading from './IdentityHeading'
+import IdentityDialog from './IdentityDialog'
+import ContextMenu from './ContextMenu'
 import {
   useEffect,
   useRef,
@@ -6,13 +10,9 @@ import {
 } from 'react'
 
 import {
-  ArrowLeft,
-  ShieldCheck,
-  Users,
   Monitor,
   ClipboardList,
   RefreshCw,
-  LogOut,
 } from 'lucide-react'
 
 import {
@@ -60,6 +60,7 @@ type LoadState = {
 type Props = {
   client: IdentityClient
   onBack: () => void
+  onBusyChange?: (busy: boolean) => void
   onLogout: () => void
 }
 
@@ -129,11 +130,12 @@ export default function AdminPanelV2(props: Props) {
 
 function Administration({
   client,
-  onBack,
+  onBusyChange,
   onLogout,
 }: Props) {
   const sensitiveRequest = useContextualRequest(client)
   const [tab, setTab] = useState<Tab>('users')
+  const [dialog, setDialog] = useState<{ kind: 'create' } | { kind: 'reset'; account: Account } | null>(null)
   const [offset, setOffset] = useState(0)
   const [refresh, setRefresh] = useState(0)
 
@@ -269,6 +271,7 @@ function Administration({
 
     pending.current = true
     setBusy(true)
+    onBusyChange?.(true)
     setError('')
     setFeedback('')
 
@@ -296,6 +299,7 @@ function Administration({
 
     } finally {
       pending.current = false
+      onBusyChange?.(false)
 
       if (mounted.current && client.active) {
         setBusy(false)
@@ -350,7 +354,7 @@ function Administration({
       )
 
       form.reset()
-
+      setDialog(null)
     }, 'Conta criada. A troca inicial de senha é obrigatória.')
   }
 
@@ -406,18 +410,14 @@ function Administration({
       )
     ) return
 
-    void run(
-      () => sensitiveRequest(
+    void run(async () => {
+      await sensitiveRequest(
         `/admin/users/${enc(account.id)}/reset-password`,
         'POST',
-        {
-          password,
-          expected_credential_version:
-            account.credential_version,
-        },
-      ),
-      'Senha temporária definida. Novo login obrigatório.',
-    )
+        { password, expected_credential_version: account.credential_version },
+      )
+      setDialog(null)
+    }, 'Senha temporária definida. Novo login obrigatório.')
   }
 
   function revokeAll(account: Account) {
@@ -459,48 +459,9 @@ function Administration({
   }
 
   return (
-    <main className="identity-shell-v2">
-      <header className="hud-panel identity-header-v2">
-        <div className="brand">
-          <img
-            src="/branding/villaz-logo.png"
-            alt="Logo oficial VillaZ"
-          />
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
-        <div>
-          <h2>Administration Center</h2>
-          <p className="muted small">
-            <ShieldCheck size={15}/>
-            {' '}{client.session.username}
-            {' · Administrator'}
-          </p>
-        </div>
-
-        <div className="editor-controls">
-          <button
-            className="hud-button"
-            disabled={busy}
-            onClick={onBack}
-          >
-            <ArrowLeft size={15}/> Minha conta
-          </button>
-
-          <button
-            className="hud-button"
-            onClick={onLogout}
-          >
-            <LogOut size={15}/> Sair
-          </button>
-        </div>
-      </header>
-
-      <div className="hud-divider"/>
-
+    <div className="notebook-admin">
+      <IdentityHeading title="Administração" icon="settings"
+        subtitle="Gerencie usuários, sessões e auditoria do sistema." />
       <div className="editor-controls admin-tabs-v2">
         <button
           className={`hud-button ${tab === 'users' ? 'primary' : ''}`}
@@ -508,7 +469,7 @@ function Administration({
           disabled={busy}
           onClick={() => navigate('users')}
         >
-          <Users size={16}/> Usuários
+          <PixelIcon name="users" size={16}/> Usuários
         </button>
 
         <button
@@ -529,16 +490,9 @@ function Administration({
           <ClipboardList size={16}/> Auditoria
         </button>
 
-        <button
-          className="hud-button"
-          disabled={busy}
-          onClick={() => setRefresh(old => old + 1)}
-        >
-          <RefreshCw size={16}/> Atualizar
-        </button>
       </div>
 
-      {error && (
+      {error && !dialog && (
         <p className="error-panel" role="alert">
           {error}
         </p>
@@ -560,246 +514,118 @@ function Administration({
         <p role="status">Carregando registros…</p>
       )}
 
-      {tab === 'users' && (
-        <section className="hud-panel">
-          <header className="panel-heading">
-            Criar conta
-          </header>
-
-          <div className="panel-body">
-            <form
-              className="identity-form-v2"
-              onSubmit={createAccount}
-            >
-              <fieldset
-                className="admin-fields-v2"
-                disabled={busy}
-              >
-                <label>
-                  Username
-                  <input
-                    className="editor-input"
-                    name="username"
-                    required
-                    minLength={3}
-                    maxLength={64}
-                    autoComplete="off"
-                  />
-                </label>
-
-                <label>
-                  Nome de exibição
-                  <input
-                    className="editor-input"
-                    name="display_name"
-                    required
-                    maxLength={200}
-                  />
-                </label>
-
-                <label>
-                  E-mail opcional
-                  <input
-                    className="editor-input"
-                    name="email"
-                    type="email"
-                    maxLength={254}
-                  />
-                </label>
-
-                <label>
-                  Papel global
-                  <select
-                    className="manage-select"
-                    name="global_role"
-                    defaultValue="member"
-                  >
-                    <option value="member">
-                      Member
-                    </option>
-                    <option value="administrator">
-                      Administrator
-                    </option>
-                  </select>
-                </label>
-
-                <label>
-                  Senha temporária
-                  <input
-                    className="editor-input"
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={12}
-                    maxLength={1024}
-                  />
-                </label>
-
-                <button className="hud-button primary">
-                  Criar usuário
-                </button>
-              </fieldset>
-
-              <p className="muted small">
-                A senha temporária deve ser entregue
-                de forma segura ao usuário.
-                Ela não será exibida novamente.
-              </p>
-            </form>
-          </div>
-        </section>
+      {tab !== 'audit' && (
+        <div className="identity-actionbar">
+          <p className="identity-scope muted">
+            <PixelIcon name="security" />
+            {tab === 'users' ? 'Acesso global da conta. As permissões dos workspaces são independentes.' : 'Sessões autenticadas'}
+          </p>
+          <button type="button" className="hud-button" disabled={busy}
+            onClick={() => setRefresh(old => old + 1)}>
+            <RefreshCw size={16} /> Atualizar
+          </button>
+          {tab === 'users' && <button type="button" className="hud-button primary" disabled={busy}
+            onClick={() => { setError(''); setDialog({ kind: 'create' }) }}>
+            <PixelIcon name="add" /> Novo usuário
+          </button>}
+        </div>
       )}
 
       {data?.kind === 'users' && (
-        <section className="hud-panel">
-          <header className="panel-heading">
-            Gerenciamento de usuários
-          </header>
+        <section className="hud-panel identity-data-panel" aria-label="Gerenciamento de usuários">
+          {data.result.items.length ? (
+            <div className="identity-table-scroll" tabIndex={0} role="region" aria-label="Lista de usuários">
+              <table className="identity-table identity-users-table" aria-label="Usuários">
+                <thead><tr>
+                  <th scope="col">Usuário</th><th scope="col">Perfil global</th>
+                  <th scope="col">Estado</th><th scope="col">Ações</th>
+                </tr></thead>
+                <tbody>{data.result.items.map(account => {
+                  const self = account.id === client.session.principal_id
+                  const active = account.status === 'active'
+                  const member = account.global_role === 'member'
 
-          <div className="panel-body">
-            {data.result.items.map(account => {
-              const self =
-                account.id === client.session.principal_id
-
-              return (
-                <article
-                  className="admin-card-v2"
-                  key={account.id}
-                >
-                  <div className="identity-row-v2">
-                    <div>
-                      <strong>{account.username}</strong>
-
-                      <p>{account.display_name}</p>
-
-                      {account.email && (
-                        <p className="muted small">
-                          {account.email}
-                        </p>
-                      )}
-
-                      <p className="muted small">
-                        {account.global_role}
-                        {self ? ' · Conta atual' : ''}
-                      </p>
-                    </div>
-
-                    <strong className={
-                      account.status === 'active'
-                        ? 'success' : 'muted'
-                    }>
-                      {account.status === 'active'
-                        ? 'Ativo' : 'Desativado'}
-                    </strong>
-                  </div>
-
-                  {Boolean(account.must_change_password) && (
-                    <p className="muted small">
-                      Troca de senha pendente
-                    </p>
-                  )}
-
-                  <div className="editor-controls">
-                    <button
-                      className="hud-button"
-                      disabled={busy || self}
-                      onClick={() => changeAccess(
-                        account,
-                        account.global_role === 'member'
-                          ? 'administrator'
-                          : 'member',
-                        account.status,
-                      )}
-                    >
-                      {account.global_role === 'member'
-                        ? 'Promover a Administrator'
-                        : 'Alterar para Member'}
-                    </button>
-
-                    <button
-                      className="hud-button"
-                      disabled={busy || self}
-                      onClick={() => changeAccess(
-                        account,
-                        account.global_role,
-                        account.status === 'active'
-                          ? 'disabled'
-                          : 'active',
-                      )}
-                    >
-                      {account.status === 'active'
-                        ? 'Desativar conta'
-                        : 'Reativar conta'}
-                    </button>
-
-                    <button
-                      className="hud-button"
-                      disabled={busy}
-                      onClick={() => navigate(
-                        'sessions',
-                        {
-                          id: account.id,
-                          username: account.username,
-                        },
-                      )}
-                    >
-                      Ver sessões
-                    </button>
-
-                    <button
-                      className="hud-button danger"
-                      disabled={busy || self}
-                      onClick={() => revokeAll(account)}
-                    >
-                      Revogar todas as sessões
-                    </button>
-                  </div>
-
-                  {!self && account.status === 'active' && (
-                    <details>
-                      <summary>
-                        Resetar senha
-                      </summary>
-
-                      <form
-                        className="identity-form-v2"
-                        onSubmit={event =>
-                          resetPassword(event, account)
-                        }
-                      >
-                        <label>
-                          Nova senha temporária de {account.username}
-                          <input
-                            className="editor-input"
-                            name="password"
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={12}
-                            maxLength={1024}
-                            required
-                            disabled={busy}
-                          />
-                        </label>
-
-                        <button
-                          className="hud-button danger"
-                          disabled={busy}
-                        >
-                          Confirmar reset
-                        </button>
-                      </form>
-                    </details>
-                  )}
-                </article>
-              )
-            })}
-          </div>
+                  return (
+                    <tr key={account.id}>
+                      <th scope="row">
+                        <span className="identity-user-label"><PixelIcon name="users" /> {account.username}</span>
+                        <small>{account.display_name}</small>
+                        {account.email && <small>{account.email}</small>}
+                        {self && <small>Conta atual</small>}
+                      </th>
+                      <td><span className={`identity-badge ${member ? '' : 'identity-badge-accent'}`}>
+                        {member ? 'Membro' : 'Administrador'}
+                      </span></td>
+                      <td>
+                        <span className={`identity-badge ${active ? 'identity-badge-success' : ''}`}>
+                          {active ? 'Ativo' : 'Desativado'}
+                        </span>
+                        {!!account.must_change_password && <small>Troca de senha pendente</small>}
+                      </td>
+                      <td>
+                        <ContextMenu label={`Ações de ${account.username}`} disabled={busy}
+                          actions={[
+                            {
+                              label: member ? 'Promover a administrador' : 'Alterar para membro',
+                              disabled: self,
+                              run: () => changeAccess(account, member ? 'administrator' : 'member', account.status),
+                            },
+                            {
+                              label: active ? 'Desativar conta' : 'Reativar conta', disabled: self, danger: active,
+                              run: () => changeAccess(account, account.global_role, active ? 'disabled' : 'active'),
+                            },
+                            { label: 'Ver sessões', run: () => navigate('sessions', { id: account.id, username: account.username }) },
+                            { label: 'Revogar todas as sessões', disabled: self, danger: true, run: () => revokeAll(account) },
+                            ...(!self && active ? [{
+                              label: 'Resetar senha', danger: true,
+                              run: () => { setError(''); setDialog({ kind: 'reset', account }) },
+                            }] : []),
+                          ]} />
+                      </td>
+                    </tr>
+                  )
+                })}</tbody>
+              </table>
+            </div>
+          ) : <p className="panel-body muted">Nenhum usuário encontrado.</p>}
         </section>
       )}
 
+      {dialog && (
+        <IdentityDialog title={dialog.kind === 'create' ? 'Novo usuário' : 'Redefinir senha temporária'}
+          icon={dialog.kind === 'create' ? 'users' : 'security'} busy={busy} onClose={() => setDialog(null)}>
+          <form className="identity-form-v2 panel-body" onSubmit={event =>
+            dialog.kind === 'create' ? createAccount(event) : resetPassword(event, dialog.account)}>
+            <fieldset className="admin-fields-v2" disabled={busy}>
+              {dialog.kind === 'create' && <>
+                <label>Usuário<input className="editor-input" name="username" required minLength={3} maxLength={64} autoComplete="off" /></label>
+                <label>Nome de exibição<input className="editor-input" name="display_name" required maxLength={200} /></label>
+                <label>E-mail opcional<input className="editor-input" name="email" type="email" maxLength={254} /></label>
+                <label>Papel global<select className="manage-select" name="global_role" defaultValue="member">
+                  <option value="member">Membro</option><option value="administrator">Administrador</option>
+                </select></label>
+              </>}
+              <label>{dialog.kind === 'create' ? 'Senha temporária' : `Nova senha temporária de ${dialog.account.username}`}
+                <input className="editor-input" name="password" type="password" autoComplete="new-password"
+                  required minLength={12} maxLength={1024} />
+              </label>
+            </fieldset>
+            <p className="muted small">Entregue a senha temporária por um canal seguro. A troca no próximo login é obrigatória.</p>
+            {error && <p className="error-panel" role="alert">{error}</p>}
+            {busy && <p className="muted small" role="status">Processando…</p>}
+            <div className="identity-dialog-actions">
+              <button type="button" className="hud-button" disabled={busy} onClick={() => setDialog(null)}>Cancelar</button>
+              <button className={`hud-button ${dialog.kind === 'create' ? 'primary' : 'danger'}`} disabled={busy}>
+                {dialog.kind !== 'create' && <PixelIcon name="caution" />}
+                {dialog.kind === 'create' ? 'Criar usuário' : 'Confirmar reset'}
+              </button>
+            </div>
+          </form>
+        </IdentityDialog>
+      )}
+
       {data?.kind === 'sessions' && (
-        <section className="hud-panel">
+        <section className="hud-panel identity-data-panel">
           <header className="panel-heading">
             Sessões ativas
           </header>
@@ -819,6 +645,7 @@ function Administration({
               </div>
             )}
 
+            {!data.result.items.length && <p className="muted">Nenhuma sessão encontrada.</p>}
             {data.result.items.map(session => (
               <article
                 className="identity-row-v2"
@@ -851,7 +678,7 @@ function Administration({
                   disabled={busy}
                   onClick={() => revokeSession(session)}
                 >
-                  Revogar sessão
+                  <PixelIcon name="caution" /> Revogar sessão
                 </button>
               </article>
             ))}
@@ -862,7 +689,7 @@ function Administration({
       {tab === 'audit' && <AuditPanelV2 client={client} path="/admin/audit" administrative refresh={refresh}/>}
 
       {tab !== 'audit' && data && (
-        <footer className="editor-controls">
+        <footer className="editor-controls identity-pagination">
           <span className="muted small">
             {data.result.total === 0
               ? 'Nenhum registro'
@@ -896,12 +723,6 @@ function Administration({
         </footer>
       )}
 
-      <footer className="identity-footer-v2">
-        <ShieldCheck size={16}/>
-        <span>
-          VILLAZ ADMINISTRATION · API V2 · DEV
-        </span>
-      </footer>
-    </main>
+    </div>
   )
 }

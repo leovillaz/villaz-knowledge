@@ -1,0 +1,52 @@
+@import './themes/notebook-light.css';
+@import './themes/notebook-dark.css';
+@import './themes/villaz-cyber.css';
+
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('./fonts/press-start-2p-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --font-pixel: 'Press Start 2P', monospace;
+  --focus-ring: var(--information);
+  --text-secondary: color-mix(in srgb, var(--muted) 78%, var(--text));
+  --control-outline: color-mix(in srgb, var(--muted) 90%, var(--border));
+  --action-fill: var(--text);
+  --action-ink: var(--surface);
+  --action-hover: color-mix(in srgb, var(--text) 85%, var(--information));
+  --danger-ink: var(--error);
+  --accent-ink: var(--highlight);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-small: 4px;
+  --control-height: 36px;
+  --transition-fast: 120ms;
+
+  --notebook-cyan: #22d3d1;
+  --notebook-blue: #4c8bd1;
+  --notebook-purple: #a855f7;
+  --shell-outline: color-mix(in srgb, var(--text) 64%, var(--border));
+  --shell-shadow: 2px 2px 0 var(--menu-shadow);
+}
+
+:root[data-theme="villaz-cyber"] {
+  --shell-outline: var(--border);
+  --action-fill: var(--button-primary);
+  --action-ink: var(--text);
+  --action-hover: color-mix(in srgb, var(--button-primary) 76%, var(--primary));
+  --danger-ink: var(--audit-denied);
+}
+
+:root[data-theme="notebook-dark"] {
+  --accent-ink: color-mix(in srgb, var(--highlight) 80%, var(--text));
+}

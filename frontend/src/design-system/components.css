@@ -1,0 +1,76 @@
+.theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--highlight);
+  font-size: 12px;
+}
+
+.theme-switcher select {
+  min-height: var(--control-height);
+  max-width: 100%;
+  padding: var(--space-2);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-outline);
+  border-radius: var(--radius-small);
+  font: inherit;
+  font-weight: 700;
+}
+
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.login-panel > .theme-switcher {
+  justify-self: end;
+}
+
+dialog.hud-panel {
+  color: var(--text);
+}
+
+dialog.hud-panel::backdrop {
+  background: var(--auth-backdrop);
+}
+
+@media (max-width: 720px) {
+  .theme-switcher select {
+    max-width: 170px;
+  }
+}
+
+dialog.identity-confirmation {
+  position: fixed;
+  inset: 0;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: auto;
+  padding: 0;
+}
+
+.identity-confirmation [hidden] { display: none; }
+
+.identity-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+:root { scroll-padding-block-end: 64px; }
+:is(.editor-input, .manage-select, .markdown-editor, .search-box) {
+  border-color: var(--control-outline);
+  border-radius: var(--radius-small);
+}
+
+::placeholder { color: var(--muted); opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}

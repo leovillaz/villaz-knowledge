@@ -1,10 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import App from './App'
 import { useRuntime } from './RuntimeMetadata'
-import AccountShellV2 from './AccountShellV2'
-import AdminPanelV2 from './AdminPanelV2'
-import WorkspaceSharingV2 from './WorkspaceSharingV2'
 import WorkspaceAccessBoundary from './WorkspaceAccessBoundary'
 
 import { KnowledgeIdentity } from './KnowledgeContext'
@@ -20,10 +17,6 @@ function KnowledgeHome({
   onPasswordChanged: () => void
 }) {
   const runtime = useRuntime()
-  const [account, setAccount] = useState(false)
-  const [admin, setAdmin] = useState(false)
-  const [sharing, setSharing] = useState(false)
-
   useEffect(() => {
     function verify() {
       if (
@@ -51,42 +44,6 @@ function KnowledgeHome({
     }
   }, [client])
 
-  if (sharing) {
-    return (
-      <WorkspaceSharingV2
-        client={client}
-        onBack={() => setSharing(false)}
-      />
-    )
-  }
-
-  if (admin) {
-    return (
-      <AdminPanelV2
-        client={client}
-        onBack={() => setAdmin(false)}
-        onLogout={onLogout}
-      />
-    )
-  }
-
-  if (account) {
-    return (
-      <AccountShellV2
-        client={client}
-        onLogout={onLogout}
-        onPasswordChanged={onPasswordChanged}
-        onOpenKnowledge={() => setAccount(false)}
-        onOpenSharing={() => setSharing(true)}
-        onOpenAdmin={
-          client.session.global_role === 'administrator'
-            ? () => setAdmin(true)
-            : undefined
-        }
-      />
-    )
-  }
-
   return (
     <KnowledgeIdentity client={client}>
       <App
@@ -99,7 +56,7 @@ function KnowledgeHome({
         loggingOut={false}
         logoutError=""
         identityName={client.session.display_name}
-        onAccount={() => setAccount(true)}
+        onPasswordChanged={onPasswordChanged}
       />
     </KnowledgeIdentity>
   )

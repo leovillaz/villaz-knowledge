@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { pagePrecondition } from './KnowledgeContext'
 import { useKnowledgeApi } from './KnowledgeContext'
 import { LifecycleConfirm } from './ContentLifecycle'
@@ -24,7 +25,7 @@ type Management = {
   tags: PageTag[]
 }
 
-export type Tab = 'move' | 'order' | 'tags' | 'links' | 'history' | 'trash' | 'project' | 'sources' | 'discard'
+export type Tab = 'move' | 'order' | 'tags' | 'links' | 'history' | 'project' | 'sources' | 'discard'
 
 type Props = {
   active: boolean
@@ -55,11 +56,6 @@ export default function ManageDialog(props: Props) {
     props.page?.parent_id || ''
   )
   const [completed, setCompleted] = useState(false)
-  const [trashAction, setTrashAction] = useState<{
-    operation: 'page-restore' | 'page-purge' | 'trash-empty'
-    pageId?: string
-  } | null>(null)
-
   const modal = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
 
@@ -201,7 +197,7 @@ export default function ManageDialog(props: Props) {
 
   const titles: Record<Tab, string> = {
     move: 'Mover página', order: 'Ordenar página', tags: 'Gerenciar tags',
-    links: 'Gerenciar referências', history: 'Histórico de revisões', trash: 'Lixeira',
+    links: 'Gerenciar referências', history: 'Histórico de revisões',
     project: 'Associar projeto', sources: 'Gerenciar conversas de origem', discard: 'Enviar à lixeira',
   }
 
@@ -576,83 +572,6 @@ export default function ManageDialog(props: Props) {
               />
             )}
 
-            {tab === 'trash' && trashAction && (
-              <LifecycleConfirm workspace={props.workspace} {...trashAction}
-                onPending={value => { pending.current = value }}
-                onCancel={() => setTrashAction(null)}
-                onDone={async () => {
-                  await props.onChanged(trashAction.operation === 'page-restore' ? trashAction.pageId : undefined)
-                  props.onClose()
-                }} />
-            )}
-
-            {tab === 'trash' && !trashAction && (
-              <>
-                <h3><Trash2 size={16} /> Lixeira</h3>
-
-                {nodes.filter(n => n.status === 'trashed')
-                  .map(n => (
-                    <div className="manage-item" key={n.id}>
-                      <span>{n.title}</span>
-
-                      <button
-                        className="hud-button"
-                        onClick={() => {
-                          if (v2) {
-                            setTrashAction({ operation: 'page-restore', pageId: n.id })
-                            return
-                          }
-                          const original = active.find(
-                            a => a.id === n.parent_id
-                          )
-
-                          const destination =
-                            original?.id || null
-
-                          const message = original
-                            ? `Recuperar em "${original.title}"?`
-                            : 'Recuperar na raiz do workspace?'
-
-                          if (!window.confirm(message)) return
-
-                          void run(() => request(
-                            `/pages/${encodeURIComponent(n.id)}/restore`,
-                            'POST',
-                            {
-                              parent_id: destination,
-                              expected_revision: n.revision,
-                              expected_generation: n.generation,
-                              ...(v2 ? pagePrecondition({
-                                workspace_id: props.workspace,
-                                revision: n.revision,
-                                generation: n.generation,
-                                acl_version: data?.acl_version,
-                              }) : {}),
-                            },
-                          ), n.id)
-                        }}
-                      >
-                        Recuperar
-                      </button>
-                      {v2 && canOwn && <button className="hud-button danger"
-                        onClick={() => setTrashAction({ operation: 'page-purge', pageId: n.id })}>
-                        Excluir permanentemente
-                      </button>}
-                    </div>
-                  ))
-                }
-
-                {!nodes.some(n => n.status === 'trashed') && (
-                  <p className="muted">Lixeira vazia.</p>
-                )}
-                {v2 && canOwn && nodes.some(n => n.status === 'trashed') && (
-                  <button className="hud-button danger"
-                    onClick={() => setTrashAction({ operation: 'trash-empty' })}>Esvaziar lixeira</button>
-                )}
-
-              </>
-            )}
-
             {tab === 'discard' && page && v2 && (
               <LifecycleConfirm workspace={props.workspace} pageId={pageId} operation="page-trash"
                 onPending={value => { pending.current = value }}
@@ -688,7 +607,7 @@ export default function ManageDialog(props: Props) {
                       }}
                     >
                       <Trash2 size={16} />
-                      Enviar página atual à lixeira
+                      <PixelIcon name="caution" /> Enviar página atual à lixeira
                     </button>
 
                     {active.some(n => n.parent_id === pageId) && (

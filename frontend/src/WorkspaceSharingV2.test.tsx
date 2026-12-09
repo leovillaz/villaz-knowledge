@@ -82,10 +82,6 @@ function setup(
       })
     }
 
-    if (path.endsWith('/audit')) {
-      return json({ total: 0, items: [] })
-    }
-
     if (path === '/api/v2/auth/reauthenticate') {
       expired = false
       return json({ status: 'ok' })
@@ -118,7 +114,8 @@ function setup(
   render(
     <WorkspaceSharingV2
       client={client}
-      onBack={vi.fn()}
+      selected={workspace.id}
+      onSelect={vi.fn()}
     />
   )
 
