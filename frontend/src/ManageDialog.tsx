@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { pagePrecondition } from './KnowledgeContext'
 import { useKnowledgeApi } from './KnowledgeContext'
 import { LifecycleConfirm } from './ContentLifecycle'
@@ -636,7 +637,7 @@ export default function ManageDialog(props: Props) {
                       </button>
                       {v2 && canOwn && <button className="hud-button danger"
                         onClick={() => setTrashAction({ operation: 'page-purge', pageId: n.id })}>
-                        Excluir permanentemente
+                        <PixelIcon name="caution" /> Excluir permanentemente
                       </button>}
                     </div>
                   ))
@@ -647,7 +648,7 @@ export default function ManageDialog(props: Props) {
                 )}
                 {v2 && canOwn && nodes.some(n => n.status === 'trashed') && (
                   <button className="hud-button danger"
-                    onClick={() => setTrashAction({ operation: 'trash-empty' })}>Esvaziar lixeira</button>
+                    onClick={() => setTrashAction({ operation: 'trash-empty' })}><PixelIcon name="caution" /> Esvaziar lixeira</button>
                 )}
 
               </>
@@ -688,7 +689,7 @@ export default function ManageDialog(props: Props) {
                       }}
                     >
                       <Trash2 size={16} />
-                      Enviar página atual à lixeira
+                      <PixelIcon name="caution" /> Enviar página atual à lixeira
                     </button>
 
                     {active.some(n => n.parent_id === pageId) && (

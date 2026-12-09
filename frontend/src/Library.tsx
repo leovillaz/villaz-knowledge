@@ -286,8 +286,8 @@ export default function Library(props: Props) {
 
       <header className="library-heading">
         {props.view === 'projects'
-          ? <PixelIcon name="projects" size={32} />
-          : <PixelIcon name="conversation" size={32} />}
+          ? <PixelIcon name="projects" size={32} illustrated />
+          : <PixelIcon name="conversation" size={32} illustrated />}
 
         <div>
           <h1>

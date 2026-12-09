@@ -1,3 +1,4 @@
+import PixelIcon from './design-system/PixelIcon'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useKnowledgeApi } from './KnowledgeContext'
 
@@ -50,6 +51,7 @@ export function LifecycleConfirm({
   const pending = useRef(false)
   const path = `/workspaces/${encodeURIComponent(workspace)}/lifecycle/${operation}`
   const purge = operation === 'page-purge' || operation === 'trash-empty'
+  const destructive = purge || operation === 'page-trash' || operation === 'workspace-trash'
   const reauth = purge || operation === 'workspace-trash' || operation === 'workspace-restore'
   const requiredText = purge ? 'EXCLUIR'
     : operation === 'workspace-trash' ? preview?.workspace_name : undefined
@@ -139,8 +141,11 @@ export function LifecycleConfirm({
       )}
       <footer className="editor-actions">
         <button type="button" className="hud-button" disabled={busy} onClick={onCancel}>Fechar</button>
-        <button className={purge || operation === 'workspace-trash' ? 'hud-button danger' : 'hud-button primary'}
-          disabled={!valid || busy || completed}>{titles[operation]}</button>
+        <button className={destructive ? 'hud-button danger' : 'hud-button primary'}
+          disabled={!valid || busy || completed}>
+          {destructive && <PixelIcon name="caution" />}
+          {titles[operation]}
+        </button>
       </footer>
     </form>
   )

@@ -627,6 +627,7 @@ function Administration({
             <div className="identity-dialog-actions">
               <button type="button" className="hud-button" disabled={busy} onClick={() => setDialog(null)}>Cancelar</button>
               <button className={`hud-button ${dialog.kind === 'create' ? 'primary' : 'danger'}`} disabled={busy}>
+                {dialog.kind !== 'create' && <PixelIcon name="caution" />}
                 {dialog.kind === 'create' ? 'Criar usuário' : 'Confirmar reset'}
               </button>
             </div>
@@ -688,7 +689,7 @@ function Administration({
                   disabled={busy}
                   onClick={() => revokeSession(session)}
                 >
-                  Revogar sessão
+                  <PixelIcon name="caution" /> Revogar sessão
                 </button>
               </article>
             ))}

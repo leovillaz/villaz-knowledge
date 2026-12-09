@@ -22,6 +22,11 @@ As dependências de teste e as ferramentas de build são fixadas nos locks. Veri
 Defina `VILLAZ_ENV=dev` na execução local e `VILLAZ_ENV=stg` na homologação sob demanda. Nunca acesse o banco PRD no desenvolvimento ou nos testes.
 
 
+## Design System VillaZ Notebook
+
+Consulte a [especificação do Design System](DESIGN_SYSTEM.md) para os temas, tokens, componentes e a validação visual e de acessibilidade da Fase 4.5.
+
+
 ## Validação da interface em Chromium
 
 Com a API e o frontend instalados, execute a validação CP-UI-03 usando Playwright em um ambiente separado.

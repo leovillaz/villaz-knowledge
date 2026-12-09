@@ -37,7 +37,7 @@ export default function IdentityFrame({
         schemaVersion={runtime?.schema_version} workspace={workspace} />}
     >
       <header className="identity-page-heading">
-        <PixelIcon name={icon} size={36} />
+        <PixelIcon name={icon} size={32} illustrated />
         <div>
           <h1>{title}</h1>
           {subtitle && <p className="muted">{subtitle}</p>}

@@ -976,7 +976,7 @@ export default function App({
               onTrash={active && canEdit ? () => setManaging('trash') : undefined}
             /> : (
               <section className="hud-panel workspace-empty">
-                <PixelIcon name="workspace" size={32} />
+                <PixelIcon name="workspace" size={32} illustrated />
                 <h1>Nenhum workspace</h1>
                 <p className="muted">Crie um workspace para organizar suas páginas.</p>
                 <button type="button" className="hud-button primary" disabled={!active}
@@ -1050,7 +1050,7 @@ export default function App({
               </div>
 
               <div className="page-title">
-                <div className="page-icon"><PixelIcon name="page" size={29} /></div>
+                <div className="page-icon"><PixelIcon name="page" size={32} illustrated /></div>
                 <div>
                   <h1>{page.title}</h1>
                   <span className="muted small">KNOWLEDGE NODE // REV {page.revision}</span>
@@ -1112,7 +1112,7 @@ export default function App({
                   aria-label={inspectorOpen ? 'Recolher contexto da página' : 'Expandir contexto da página'}
                   aria-expanded={inspectorOpen} aria-controls="notebook-page-context"
                   onClick={() => setInspectorOpen(value => !value)}>
-                  <PixelIcon name={inspectorOpen ? "expand" : "expandRight"} />
+                  <PixelIcon name={inspectorOpen ? "expand" : "expandRight"} /> Contexto da página
                 </button>
                 <aside className="inspector" id="notebook-page-context"
                   aria-label="Contexto da página" hidden={!inspectorOpen}>

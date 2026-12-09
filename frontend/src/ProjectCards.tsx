@@ -29,7 +29,7 @@ export default function ProjectCards({
             key={project.id}>
             <button type="button" className="project-card" aria-current={selected === project.id || undefined}
               onClick={() => onOpen(project)}>
-              <PixelIcon name={archived ? "archive" : "projects"} size={30} />
+              <PixelIcon name={archived ? "archive" : "projects"} size={32} illustrated />
               <strong>{project.name}</strong>
               {project.description && <span className="muted">{project.description}</span>}
               <small className={archived ? 'archived-label' : 'success'}>{archived ? 'ARQUIVADO' : 'ATIVO'}</small>

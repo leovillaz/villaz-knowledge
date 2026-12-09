@@ -1,6 +1,10 @@
 /* Knowledge surfaces share the Notebook shell and semantic theme tokens. */
-.main-area:has(.workspace-home, .library, .notebook-reading) {
-  background: var(--surface);
+.main-area:has(.workspace-home, .library) { background-color: var(--surface); }
+.workspace-home-heading, .workspace-home .breadcrumbs, .workspace-section-heading { background: var(--surface); }
+
+.main-area:has(.notebook-reading) .page-title h1 {
+  font-size: clamp(1.65rem, 3vw, 2.35rem);
+  line-height: 1.16;
 }
 
 .workspace-home {
@@ -26,7 +30,7 @@
 }
 
 .workspace-home-heading { gap: var(--space-4); }
-.workspace-home-heading > svg { color: var(--information); }
+.workspace-home-heading > svg { color: var(--text); }
 .workspace-home-heading :is(h1, p) { margin: 0; }
 
 .workspace-section-heading {
@@ -37,8 +41,7 @@
 .workspace-section-heading h2 {
   flex: 1 1 auto;
   margin: 0;
-  font: 700 .86rem var(--font-code);
-  letter-spacing: .07em;
+  font: 400 .5rem/1.7 var(--font-pixel);
   text-transform: uppercase;
 }
 
@@ -59,6 +62,7 @@
 }
 
 .project-entry:where(:hover, :focus-within) { background: var(--elevated); }
+.project-entry:not(.archived-project) .project-card > svg { color: var(--text); }
 .project-entry .project-card:focus-visible { outline-offset: -3px; }
 .project-grid .project-entry.selected { border-color: var(--information); }
 .project-card .notebook-project-open { margin-top: auto; }
@@ -114,7 +118,7 @@
 .document-trail [aria-current="page"] { color: var(--text); font-weight: 700; }
 
 .notebook-reading .notebook-page-text {
-  max-width: 78ch;
+  max-width: 74ch;
   min-height: 0;
   font-family: system-ui, sans-serif;
   font-size: .95rem;
@@ -156,6 +160,8 @@
 .markdown-table-scroll { max-width: 100%; overflow-x: auto; }
 .markdown-table-scroll:focus-visible { outline: 2px solid var(--information); outline-offset: 2px; }
 .markdown-table-scroll table { min-width: max-content; }
+.markdown-content .markdown-table-scroll :is(th, td) { padding: var(--space-2) var(--space-3); }
+.markdown-content .markdown-table-scroll th { background: var(--elevated); }
 
 .notebook-editor {
   border-radius: var(--radius-small);

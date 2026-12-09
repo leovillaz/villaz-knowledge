@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Check, RefreshCw, ShieldAlert } from 'lucide-react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { Check, MoveHorizontal, RefreshCw, ShieldAlert } from 'lucide-react'
 import PixelIcon from './design-system/PixelIcon'
 import { type Collection, type IdentityClient } from './apiV2'
 import { needsReauthentication, useContextualRequest } from './ContextualReauthentication'
@@ -56,6 +56,7 @@ function params(filters: typeof defaults, offset: number) {
 export default function AuditPanelV2({client, path, administrative = false, refresh = 0}: {
   client: IdentityClient; path: string; administrative?: boolean; refresh?: number;
 }) {
+  const scrollHintId = useId()
   const request = useContextualRequest(client)
   const [draft, setDraft] = useState(defaults)
   const [filters, setFilters] = useState(defaults)
@@ -166,37 +167,44 @@ export default function AuditPanelV2({client, path, administrative = false, refr
           </div>
 
           {data.items.length ? (
-            <div className="identity-table-scroll" tabIndex={0} role="region" aria-label="Resultados da auditoria">
-              <table className="identity-table audit-table-v2" aria-label="Eventos de auditoria">
-                <thead><tr><th scope="col">Data e hora</th><th scope="col">Responsável</th>
-                  <th scope="col">Atividade / alvo</th><th scope="col">Resultado</th><th scope="col">Detalhes</th></tr></thead>
-                <tbody>{data.items.map(event => (
-                  <tr key={event.id}>
-                    <td>{new Date(event.occurred_at * 1000).toLocaleString('pt-BR')}</td>
-                    <td>
-                      {event.actor_username ?? (event.actor_id ? 'Identidade não resolvida' : 'Não identificado')}
-                      {event.actor_display_name && event.actor_display_name !== event.actor_username &&
-                        <small>{event.actor_display_name}</small>}
-                    </td>
-                    <td><strong>{describe(event)}</strong>
-                      {event.target_username && <small>{event.target_username}</small>}
-                    </td>
-                    <td>
-                      {event.result === 'success' ? <span className="identity-badge identity-badge-success">
-                        <Check size={14} aria-hidden="true" /> Sucesso
-                      </span> : event.result === 'denied' ? <span className="identity-badge identity-badge-danger">
-                        <ShieldAlert size={14} aria-hidden="true" /> Negado
-                      </span> : event.result}
-                    </td>
-                    <td><details><summary>Ver detalhes</summary><dl>
-                      <dt>Evento</dt><dd>{event.action}</dd>
-                      <dt>Ator</dt><dd>{event.actor_id ?? '—'}</dd>
-                      <dt>Alvo</dt><dd>{event.target_id ?? '—'}</dd>
-                      <dt>Correlação</dt><dd>{event.correlation_id}</dd>
-                    </dl></details></td>
-                  </tr>
-                ))}</tbody>
-              </table>
+            <div className="audit-results">
+              <p className="audit-scroll-hint" id={scrollHintId}>
+                <MoveHorizontal size={16} aria-hidden="true" />
+                Role para o lado para ver Resultado e Detalhes.
+              </p>
+              <div className="identity-table-scroll" tabIndex={0} role="region"
+                aria-label="Resultados da auditoria" aria-describedby={scrollHintId}>
+                <table className="identity-table audit-table-v2" aria-label="Eventos de auditoria">
+                  <thead><tr><th scope="col">Data e hora</th><th scope="col">Responsável</th>
+                    <th scope="col">Atividade / alvo</th><th scope="col">Resultado</th><th scope="col">Detalhes</th></tr></thead>
+                  <tbody>{data.items.map(event => (
+                    <tr key={event.id}>
+                      <td>{new Date(event.occurred_at * 1000).toLocaleString('pt-BR')}</td>
+                      <td>
+                        {event.actor_username ?? (event.actor_id ? 'Identidade não resolvida' : 'Não identificado')}
+                        {event.actor_display_name && event.actor_display_name !== event.actor_username &&
+                          <small>{event.actor_display_name}</small>}
+                      </td>
+                      <td><strong>{describe(event)}</strong>
+                        {event.target_username && <small>{event.target_username}</small>}
+                      </td>
+                      <td>
+                        {event.result === 'success' ? <span className="identity-badge identity-badge-success">
+                          <Check size={14} aria-hidden="true" /> Sucesso
+                        </span> : event.result === 'denied' ? <span className="identity-badge identity-badge-danger">
+                          <ShieldAlert size={14} aria-hidden="true" /> Negado
+                        </span> : event.result}
+                      </td>
+                      <td><details><summary>Ver detalhes</summary><dl>
+                        <dt>Evento</dt><dd>{event.action}</dd>
+                        <dt>Ator</dt><dd>{event.actor_id ?? '—'}</dd>
+                        <dt>Alvo</dt><dd>{event.target_id ?? '—'}</dd>
+                        <dt>Correlação</dt><dd>{event.correlation_id}</dd>
+                      </dl></details></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
             </div>
           ) : <p className="identity-empty muted">Nenhum evento encontrado.</p>}
           <div className="editor-controls identity-pagination">

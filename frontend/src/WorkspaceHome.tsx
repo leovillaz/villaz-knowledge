@@ -48,7 +48,7 @@ export default function WorkspaceHome({
         <span aria-current="page">{workspace.name}</span>
       </nav>
       <header className="workspace-home-heading">
-        <PixelIcon name="home" size={46} />
+        <PixelIcon name="home" size={48} illustrated />
         <div>
           <h1>{workspace.name}</h1>
           <p className="muted">Espaço de conhecimento do workspace</p>

@@ -523,7 +523,7 @@ function MembersPanel({
                       disabled={busy}
                       onClick={() => removeMember(member)}
                     >
-                      Remover acesso
+                      <PixelIcon name="caution" /> Remover acesso
                     </button>
 
                     <button
@@ -533,7 +533,7 @@ function MembersPanel({
                       }
                       onClick={() => transfer(member)}
                     >
-                      Transferir propriedade
+                      <PixelIcon name="caution" /> Transferir propriedade
                     </button>
                   </div>
                 )}

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Ellipsis } from 'lucide-react'
+import PixelIcon from './design-system/PixelIcon'
 
 export type MenuAction = { label: string; run: () => void; disabled?: boolean; danger?: boolean }
 
@@ -101,6 +102,7 @@ export default function ContextMenu({ label, actions, disabled, icon, triggerCla
                 close(true)
                 action.run()
               }}>
+              {action.danger && <PixelIcon name="caution" />}
               {action.label}
             </button>
           ))}

@@ -13,7 +13,6 @@
 
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100vh;
 }
 
@@ -26,12 +25,7 @@ button {
   background: transparent;
 }
 
-button:focus-visible, input:focus-visible {
-  outline: 2px solid var(--information);
-  outline-offset: 3px;
-}
-
-button:hover { color: var(--highlight); }
+button:hover:not(:disabled) { color: var(--accent-ink); }
 
 .brand {
   display: flex;
@@ -222,7 +216,8 @@ h1 {
 
 .tag {
   display: inline-flex;
-  color: var(--highlight);
+  border-radius: var(--radius-small);
+  color: var(--accent-ink);
   border: 1px solid var(--border);
   background: var(--tag-background);
   padding: 5px 9px;
@@ -432,7 +427,7 @@ h1 {
 }
 
 .muted { color: var(--muted); }
-.small { font-size: 11px; }
+.small { font-size: .75rem; }
 
 .loading {
   padding: 40px 20px;
@@ -475,8 +470,10 @@ h1 {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 9px 13px;
-  border: 1px solid var(--border);
+  min-height: var(--control-height);
+  padding: 8px 12px;
+  border: 1px solid var(--control-outline);
+  border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--text);
   font-size: 12px;
@@ -485,14 +482,21 @@ h1 {
 }
 
 .hud-button.active,
-.hud-button:hover {
+.hud-button:hover:not(:disabled) {
+  color: var(--text);
   background: var(--elevated);
-  border-color: var(--primary);
+  border-color: var(--control-outline);
 }
 
 .hud-button.primary {
-  background: var(--button-primary);
-  border-color: var(--primary);
+  color: var(--action-ink);
+  background: var(--action-fill);
+  border-color: var(--control-outline);
+}
+
+.hud-button.primary:hover:not(:disabled) {
+  color: var(--action-ink);
+  background: var(--action-hover);
 }
 
 button:disabled {
@@ -731,9 +735,14 @@ button:disabled {
 }
 
 .hud-button.danger {
-  color: var(--error);
+  color: var(--danger-ink);
   background: var(--error-background);
-  border-color: var(--error);
+  border-color: var(--danger-ink);
+}
+
+.hud-button.danger:hover:not(:disabled) {
+  color: var(--danger-ink);
+  background: var(--elevated);
 }
 
 .manage-content:disabled {
@@ -972,13 +981,16 @@ button:disabled {
   overflow: auto;
   padding: .25rem;
   border: 1px solid var(--menu-border);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--menu-background);
   color: var(--menu-text);
-  box-shadow: 0 8px 24px var(--menu-shadow);
+  box-shadow: var(--shell-shadow);
 }
 
 .context-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-height: 2rem;
   padding: .35rem .55rem;
   text-align: left;
@@ -993,6 +1005,9 @@ button:disabled {
 .context-menu button:focus-visible {
   background: var(--menu-hover);
 }
+
+.context-menu button:focus-visible { outline-offset: -2px; }
+.context-menu .context-action-danger { color: var(--danger-ink); }
 
 .context-menu button:disabled {
   opacity: .5;

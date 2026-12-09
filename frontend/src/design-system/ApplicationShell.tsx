@@ -17,13 +17,7 @@ export function NotebookLoginBrand({ wordmark = false }: { wordmark?: boolean } 
         <ThemeSwitcher />
       </header>
       <div className="notebook-login-brand">
-        <svg className="notebook-brain" viewBox="0 0 16 16" width="68" height="68"
-          aria-hidden="true" focusable="false">
-          <path className="brain-outline" d="M4 1h3v1h2V1h3v2h2v2h1v6h-1v2h-2v2H9v-1H7v1H4v-2H2v-2H1V5h1V3h2z" />
-          <path className="brain-cyan" d="M4 3h3v10H5v-2H3V6h1z" />
-          <path className="brain-blue" d="M9 3h3v3h1v5h-2v2H9z" />
-          <path className="brain-outline" d="M4 5h2v2H4z M3 8h2v1H3z M5 10h2v1H5z M10 4h2v1h-2z M9 6h2v2H9z M11 8h2v1h-2z M10 10h2v1h-2z" />
-        </svg>
+        <PixelIcon name="knowledge" size={64} illustrated />
         <strong>VillaZ Knowledge</strong>
         <span>Notebook</span>
       </div>

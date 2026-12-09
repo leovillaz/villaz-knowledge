@@ -410,6 +410,12 @@ describe('Administration Panel v2', () => {
     )
 
     await screen.findByText('Conta criada', {selector: 'strong'})
+    const results = screen.getByRole('region', { name: 'Resultados da auditoria' })
+    expect(results.tabIndex).toBe(0)
+    expect(document.getElementById(results.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toContain('Resultado e Detalhes')
+    expect(screen.getByRole('columnheader', { name: 'Resultado' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Detalhes' })).toBeTruthy()
     expect(screen.getAllByText('admin', {exact: true}).length).toBeGreaterThan(0)
     fireEvent.change(screen.getByLabelText('Resultado'), {target: {value: 'denied'}})
     fireEvent.click(screen.getByRole('button', {name: 'Filtrar'}))

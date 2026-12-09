@@ -457,7 +457,7 @@ export default function AccountShellV2({
                   disabled={busy}
                   onClick={() => revoke(session)}
                 >
-                  Revogar
+                  <PixelIcon name="caution" /> Revogar
                 </button>
               </div>
             ))}
