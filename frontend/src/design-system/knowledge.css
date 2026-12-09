@@ -1,5 +1,5 @@
 /* Knowledge surfaces share the Notebook shell and semantic theme tokens. */
-.main-area:has(.workspace-home, .library) { background-color: var(--surface); }
+.main-area:not(.notebook-identity):has(.workspace-home, .library) { background-color: var(--surface); }
 .workspace-home-heading, .workspace-home .breadcrumbs, .workspace-section-heading { background: var(--surface); }
 
 .main-area:has(.notebook-reading) .page-title h1 {

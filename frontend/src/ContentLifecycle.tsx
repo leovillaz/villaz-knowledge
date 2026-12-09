@@ -151,16 +151,11 @@ export function LifecycleConfirm({
   )
 }
 
-export function WorkspaceTrashDialog({ onClose, onRestored }: {
-  onClose: () => void
-  onRestored: () => Promise<void>
+export function LifecycleDialog({ title, ...props }: Omit<Parameters<typeof LifecycleConfirm>[0], 'onPending'> & {
+  title: string
 }) {
-  const { request } = useKnowledgeApi()
   const modal = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
-  const [items, setItems] = useState<{ id: string; name: string }[] | null>(null)
-  const [workspace, setWorkspace] = useState('')
-  const [error, setError] = useState('')
 
   useLayoutEffect(() => {
     const dialog = modal.current
@@ -168,45 +163,13 @@ export function WorkspaceTrashDialog({ onClose, onRestored }: {
     return () => { if (dialog?.open) dialog.close() }
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    request<{ id: string; name: string }[]>('/trashed-workspaces').then(result => {
-      if (!cancelled) setItems(result)
-    }).catch(err => {
-      if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao abrir a lixeira.')
-    })
-    return () => { cancelled = true }
-  }, [request])
-
   return (
-    <dialog ref={modal} className="create-dialog" aria-labelledby="workspace-trash-title"
+    <dialog ref={modal} className="create-dialog" aria-label={title}
       onCancel={event => {
         event.preventDefault()
-        if (!pending.current) onClose()
+        if (!pending.current) props.onCancel()
       }}>
-      <header className="panel-heading" id="workspace-trash-title">Workspaces excluídos</header>
-      {workspace ? (
-        <LifecycleConfirm workspace={workspace} operation="workspace-restore"
-          onPending={value => { pending.current = value }}
-          onCancel={() => setWorkspace('')}
-          onDone={async () => {
-            await onRestored()
-            onClose()
-          }} />
-      ) : (
-        <div className="create-body">
-          {error && <p className="error-panel" role="alert">{error}</p>}
-          {!items && !error && <p role="status">Carregando…</p>}
-          {items?.length === 0 && <p>Nenhum workspace descartado.</p>}
-          {items?.map(item => (
-            <div className="manage-item" key={item.id}>
-              <span>{item.name}</span>
-              <button className="hud-button" onClick={() => setWorkspace(item.id)}>Recuperar</button>
-            </div>
-          ))}
-          <button className="hud-button" onClick={onClose}>Fechar</button>
-        </div>
-      )}
+      <LifecycleConfirm {...props} onPending={value => { pending.current = value }} />
     </dialog>
   )
 }

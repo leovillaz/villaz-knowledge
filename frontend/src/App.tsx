@@ -14,7 +14,10 @@ import CreateDialog from './CreateDialog'
 import ManageDialog, { type Tab } from './ManageDialog'
 import ContextMenu from './ContextMenu'
 import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
-import { WorkspaceTrashDialog } from './ContentLifecycle'
+import TrashView from './TrashView'
+import IdentityHeading from './IdentityHeading'
+import AccountShellV2 from './AccountShellV2'
+import AdminPanelV2 from './AdminPanelV2'
 import Library from './Library'
 import WorkspaceHome from './WorkspaceHome'
 import WorkspaceSharingV2 from './WorkspaceSharingV2'
@@ -178,23 +181,19 @@ function loadError(error: unknown, fallback: string) {
 
 export default function App({
   session, onLogout, loggingOut, logoutError,
-  identityName, onAccount, initialWorkspace = '', onWorkspaceSelected, initialSharing = false,
+  identityName, onPasswordChanged,
 }: {
   session: Session | null
   onLogout: () => void
   loggingOut: boolean
   logoutError: string
   identityName?: string
-  onAccount?: () => void
-  initialWorkspace?: string
-  onWorkspaceSelected?: (id: string) => void
-  initialSharing?: boolean
+  onPasswordChanged?: () => void
 }) {
   const active = session !== null
   const { api, request, v2, client } = useKnowledgeApi()
   const runtime = useRuntime()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const preferredWorkspace = useRef(initialWorkspace)
   const [workspace, setWorkspace] = useState('')
   const [index, setIndex] = useState<{ workspace: string; pages: PageNode[]; error?: string }>()
   const [workspaceLoading, setWorkspaceLoading] = useState(true)
@@ -227,9 +226,10 @@ export default function App({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<DraftState>({ dirty: false, saving: false })
   const [view, setView] =
-    useState<'home' | 'pages' | 'projects' | 'conversations' | 'sharing' | 'workspace-audit'>(
-      initialSharing ? 'sharing' : 'home'
-    )
+    useState<'home' | 'pages' | 'projects' | 'conversations'>('home')
+  const [area, setArea] = useState<'account' | 'sharing' | 'admin' | 'workspace-audit' | 'trash' | 'workspace-trash' | null>(null)
+  const [identityBusy, setIdentityBusy] = useState(false)
+  const [displayName, setDisplayName] = useState(identityName)
   const [projectToOpen, setProjectToOpen] = useState<string | null>(null)
   const [conversationToOpen, setConversationToOpen] = useState('')
   const [pageToOpen, setPageToOpen] = useState('')
@@ -237,7 +237,6 @@ export default function App({
   const [workspaceAction, setWorkspaceAction] = useState<{
     target: Workspace; operation: WorkspaceOperation
   } | null>(null)
-  const [showWorkspaceTrash, setShowWorkspaceTrash] = useState(false)
   const [creating, setCreating] = useState<{
     kind: 'workspace' | 'page'; root?: boolean; child?: boolean
   } | null>(null)
@@ -253,8 +252,8 @@ export default function App({
   const [tagToAdd, setTagToAdd] = useState('')
   const [tagMatches, setTagMatches] = useState<{ key: string; ids: Set<string> }>()
   const [filterError, setFilterError] = useState('')
-  const pageBusy = editing || restoring
-  const navigationBusy = restoring || (v2 ? draft.saving : editing)
+  const pageBusy = identityBusy || editing || restoring
+  const navigationBusy = identityBusy || restoring || (v2 ? draft.saving : editing)
   const menuButton = useRef<HTMLButtonElement>(null)
   const filterKey = JSON.stringify([workspace, tagIds, tagRefresh])
 
@@ -266,8 +265,7 @@ export default function App({
       if (controller.signal.aborted) return
       setWorkspaces(spaces)
       setWorkspace(current => spaces.some(item => item.id === current) ? current
-        : spaces.find(w => w.id === preferredWorkspace.current)?.id
-        || spaces.find(w => w.name === 'Principal')?.id
+        : spaces.find(w => w.name === 'Principal')?.id
         || spaces[0]?.id || ''
       )
       setWorkspaceLoading(false)
@@ -282,12 +280,8 @@ export default function App({
   }, [active])
 
   useEffect(() => {
-    if (!workspaceLoading) onWorkspaceSelected?.(workspace)
-  }, [workspace, workspaceLoading, onWorkspaceSelected])
-
-  useEffect(() => {
     document.getElementById('notebook-main')?.scrollTo?.({ top: 0 })
-  }, [view, selected, workspace])
+  }, [area, view, selected, workspace])
 
   useEffect(() => {
     setIndex(undefined)
@@ -445,11 +439,19 @@ export default function App({
     return true
   }
 
+  function showArea(next: NonNullable<typeof area>) {
+    if (navigationBusy) return
+    setQuery('')
+    setArea(next)
+    setSidebar(false)
+  }
+
   function changeView(next: typeof view) {
-    if (view !== next && !leavePage()) return
+    if (navigationBusy || (view !== next && !leavePage())) return
     if (next === 'conversations') setConversationToOpen('')
     if (next === 'projects') setProjectToOpen(null)
     setView(next)
+    setArea(null)
     setSidebar(false)
   }
 
@@ -458,6 +460,7 @@ export default function App({
     setPageAction(null)
     setConversationToOpen(id)
     setView('conversations')
+    setArea(null)
     setSidebar(false)
   }
 
@@ -468,8 +471,15 @@ export default function App({
   }, [currentIndex, pageToOpen])
 
   function selectPage(id: string) {
-    if (editing && view === 'pages' && selected === id) return false
+    if (navigationBusy) return false
+    if (editing && view === 'pages' && selected === id) {
+      if (!area) return false
+      setArea(null)
+      setSidebar(false)
+      return true
+    }
     if (!leavePage()) return false
+    setArea(null)
     setPageAction(null)
     setView('pages')
     if (selected !== id) setLoading(true)
@@ -536,7 +546,8 @@ export default function App({
     else setManaging(pageAction.action)
   }, [pageAction, view, loading, page])
 
-  function openWorkspace(id: string, next: 'home' | 'sharing' = 'home') {
+  function openWorkspace(id: string, next: typeof area = null) {
+    if (identityBusy) return
     if (v2) {
       if (editing && workspace === id && view === 'pages') return
       if (!leavePage()) return
@@ -544,7 +555,8 @@ export default function App({
     setPageAction(null)
     setPageToOpen('')
     setQuery('')
-    setView(next)
+    setView('home')
+    setArea(next)
     setWorkspace(id)
     setSidebar(false)
     return true
@@ -572,15 +584,9 @@ export default function App({
         ] : []),
         ...(v2 && owner ? [{
           label: 'Auditoria do workspace',
-          run: () => {
-            setQuery('')
-            changeView('workspace-audit')
-          },
+          run: () => showArea('workspace-audit'),
         }] : []),
-        { label: 'Abrir lixeira', run: () => {
-          openWorkspace(target.id)
-          setManaging('trash')
-        } },
+        { label: 'Abrir lixeira', run: () => showArea('trash') },
         ...(owner ? [
           { label: v2 ? 'Excluir workspace' : 'Excluir workspace vazio', run: () => open('delete') },
         ] : []),
@@ -627,6 +633,8 @@ export default function App({
 
   const canOwn = !v2 ||
     currentWorkspace?.role === 'owner'
+  const canAdmin = client?.active && client.session.global_role === 'administrator'
+    && !client.session.must_change_password
 
   const mobileMenu = (
     <button
@@ -649,7 +657,7 @@ export default function App({
         <ManageDialog
           active={active}
           workspace={workspace}
-          page={managing === 'trash' ? null : page}
+          page={page}
           tab={managing}
           onPreview={previewRevision}
           onTagsChanged={(linked, available) => {
@@ -690,7 +698,7 @@ export default function App({
               setRefresh(old => old + 1)
             }
 
-            if (managing !== 'trash' || view === 'pages') setSelected(next)
+            setSelected(next)
           }}
         />
       )}
@@ -715,15 +723,6 @@ export default function App({
             setTreeRefresh(old => old + 1)
           }}
         />
-      )}
-
-      {showWorkspaceTrash && (
-        <WorkspaceTrashDialog onClose={() => setShowWorkspaceTrash(false)}
-          onRestored={async () => {
-            const updated = await api.workspaces()
-            setWorkspaces(updated)
-            if (!workspace) openWorkspace(updated[0]?.id || '')
-          }} />
       )}
 
       {creating && (
@@ -753,7 +752,7 @@ export default function App({
 
       <ApplicationShell
         collapsed={sidebarCollapsed}
-        mainClassName={view === 'sharing' || view === 'workspace-audit' ? 'notebook-identity' : undefined}
+        mainClassName={area ? 'notebook-identity' : undefined}
         header={
           <NotebookHeader
             navigation={<>
@@ -769,17 +768,15 @@ export default function App({
               if (!query.trim() && value.trim()) document.getElementById('notebook-main')?.scrollTo?.({ top: 0 })
               setQuery(value)
             } }}
-            identityName={identityName}
-            onAccount={onAccount ? () => {
-              if (!navigationBusy && confirmLeavingDraft()) onAccount()
-            } : undefined}
+            identityName={displayName}
+            onAccount={client ? () => showArea('account') : undefined}
             onLogout={() => {
               const confirmed = v2 ? confirmLeavingDraft()
                 : !editing || window.confirm('Sair e descartar alterações não salvas?')
               if (confirmed) onLogout()
             }}
             accountDisabled={navigationBusy}
-            logoutDisabled={v2 && draft.saving}
+            logoutDisabled={v2 && (draft.saving || (area === 'account' && identityBusy))}
             loggingOut={loggingOut}
           />
         }
@@ -803,7 +800,7 @@ export default function App({
                   <div className="sidebar-workspace-select">
                     <PixelIcon name="workspace" />
                     <select id="notebook-workspace" value={workspace}
-                      onChange={event => openWorkspace(event.target.value, view === 'sharing' ? 'sharing' : 'home')}
+                      onChange={event => openWorkspace(event.target.value, area === 'workspace-audit' ? null : area)}
                       disabled={navigationBusy || !workspaces.length}>
                       {!workspace && <option value="">Nenhum workspace</option>}
                       {workspaces.map(item => (
@@ -822,8 +819,8 @@ export default function App({
 
               <nav className="workspace-list" aria-label="Funcionalidades">
                 <button
-                  className={`workspace-item ${view === 'home' ? 'active' : ''}`}
-                  aria-current={view === 'home' ? 'page' : undefined}
+                  className={`workspace-item ${!area && view === 'home' ? 'active' : ''}`}
+                  aria-current={!area && view === 'home' ? 'page' : undefined}
                   disabled={navigationBusy}
                   onClick={() => changeView('home')}
                 >
@@ -836,8 +833,8 @@ export default function App({
                 </button>
 
                 <button
-                  className={`workspace-item ${view === 'conversations' ? 'active' : ''}`}
-                  aria-current={view === 'conversations' ? 'page' : undefined}
+                  className={`workspace-item ${!area && view === 'conversations' ? 'active' : ''}`}
+                  aria-current={!area && view === 'conversations' ? 'page' : undefined}
                   disabled={navigationBusy}
                   onClick={() => changeView('conversations')}
                 >
@@ -845,8 +842,8 @@ export default function App({
                 </button>
 
                 <button
-                  className={`workspace-item ${view === 'projects' ? 'active' : ''}`}
-                  aria-current={view === 'projects' ? 'page' : undefined}
+                  className={`workspace-item ${!area && view === 'projects' ? 'active' : ''}`}
+                  aria-current={!area && view === 'projects' ? 'page' : undefined}
                   disabled={navigationBusy}
                   onClick={() => changeView('projects')}
                 >
@@ -909,9 +906,9 @@ export default function App({
                   <Tree
                     key={workspace}
                     nodes={matching ? withAncestors(pages, matching) : pages}
-                    selected={view === 'pages' ? selected : ''}
+                    selected={!area && view === 'pages' ? selected : ''}
                     onSelect={selectPage}
-                    selectionDisabled={restoring || (v2 && draft.saving)}
+                    selectionDisabled={identityBusy || restoring || (v2 && draft.saving)}
                     matching={matching}
                     renderMenu={pageMenu}
                   />
@@ -927,24 +924,36 @@ export default function App({
                 )}
               </nav>
               <div className="sidebar-trash">
-                <button
-                  className="workspace-item"
-                  disabled={pageBusy || !active || !workspace || !canEdit}
-                  title={`Lixeira: ${workspaceName}`}
-                  onClick={() => {
-                    setSidebar(false)
-                    setManaging('trash')
-                  }}
-                >
+                <button type="button" className={`workspace-item ${area === 'trash' ? 'active' : ''}`}
+                  aria-current={area === 'trash' ? 'page' : undefined}
+                  disabled={navigationBusy || !active || !workspace || !canEdit}
+                  title={`Lixeira: ${workspaceName}`} onClick={() => showArea('trash')}>
                   <PixelIcon name="trash" size={17} /> Lixeira
                 </button>
                 {v2 && (
-                  <button type="button" className="workspace-item" disabled={!active || pageBusy}
-                    onClick={() => setShowWorkspaceTrash(true)}>
+                  <button type="button" className={`workspace-item ${area === 'workspace-trash' ? 'active' : ''}`}
+                    aria-current={area === 'workspace-trash' ? 'page' : undefined}
+                    disabled={!active || navigationBusy} onClick={() => showArea('workspace-trash')}>
                     <PixelIcon name="trash" size={17} /> Workspaces excluídos
                   </button>
                 )}
               </div>
+              {client && (
+                <nav className="sidebar-system" aria-label="Conta e Sistema">
+                  <div className="section-label" aria-hidden="true">Conta e Sistema</div>
+                  {([
+                    { id: 'account', icon: 'users', label: 'Minha conta' },
+                    { id: 'sharing', icon: 'workspace', label: 'Compartilhamento' },
+                    ...(canAdmin ? [{ id: 'admin', icon: 'admin', label: 'Administração' } as const] : []),
+                  ] as const).map(({ id, label, icon }) => (
+                    <button key={id} type="button" className={`workspace-item ${area === id ? 'active' : ''}`}
+                      aria-current={area === id ? 'page' : undefined}
+                      disabled={navigationBusy} onClick={() => showArea(id)}>
+                      <PixelIcon name={icon} size={17} /> {label}
+                    </button>
+                  ))}
+                </nav>
+              )}
             </div>
           </aside>
         }
@@ -980,23 +989,50 @@ export default function App({
           </Panel>
         )}
 
-        {view === 'sharing' ? (
-          client && <WorkspaceSharingV2 client={client} selected={workspace}
+        {area === 'account' && client && onPasswordChanged && (
+          <AccountShellV2 client={client} onLogout={onLogout} onPasswordChanged={onPasswordChanged}
+            onBusyChange={setIdentityBusy} onDisplayNameChange={setDisplayName} />
+        )}
+        {area === 'admin' && client && (
+          <AdminPanelV2 client={client} onLogout={onLogout} onBack={() => showArea('account')}
+            onBusyChange={setIdentityBusy} />
+        )}
+        {area === 'sharing' && client && (
+          <WorkspaceSharingV2 client={client} selected={workspace}
             onSelect={id => openWorkspace(id, 'sharing')} onWorkspacesUpdated={setWorkspaces} />
-        ) : view === 'workspace-audit' ? (
+        )}
+        {area === 'workspace-audit' && (
           <>
-            <header className="identity-page-heading">
-              <PixelIcon name="history" size={32} illustrated />
-              <div>
-                <h1>Auditoria · {workspaceName}</h1>
-                <p className="muted">Atividades registradas neste workspace.</p>
-              </div>
-            </header>
+            <IdentityHeading title={`Auditoria · ${workspaceName}`} icon="history"
+              subtitle="Atividades registradas neste workspace." />
             {client && currentWorkspace?.role === 'owner'
               ? <AuditPanelV2 key={workspace} client={client} path={`/workspaces/${encodeURIComponent(workspace)}/audit`} />
               : <p className="identity-empty muted">Somente o proprietário pode consultar esta auditoria.</p>}
           </>
-        ) : view === 'home' ? (
+        )}
+        {area === 'trash' && workspace && canEdit && (
+          <TrashView key={workspace} kind="pages" workspace={workspace} workspaceName={workspaceName}
+            onChanged={() => {
+              setTreeRefresh(value => value + 1)
+              setTagRefresh(value => value + 1)
+            }} />
+        )}
+        {area === 'trash' && (!workspace || !canEdit) && (
+          <>
+            <IdentityHeading title="Lixeira" icon="trash" subtitle={workspaceName} />
+            <p className="identity-empty muted">Selecione um workspace com permissão para gerenciar a lixeira.</p>
+          </>
+        )}
+        {area === 'workspace-trash' && v2 && (
+          <TrashView kind="workspaces" workspace="" workspaceName="" onChanged={async () => {
+            const updated = await api.workspaces()
+            setWorkspaces(updated)
+            if (!workspace) setWorkspace(updated[0]?.id ?? '')
+          }} />
+        )}
+
+        <div className="knowledge-content" hidden={area !== null}>
+        {view === 'home' ? (
           workspaceLoading ? <p className="knowledge-state" role="status">Carregando workspaces…</p>
             : workspaceError ? <div className="error-panel" role="alert">
               {workspaceError} <button type="button" onClick={() => window.location.reload()}>Tentar novamente</button>
@@ -1017,7 +1053,7 @@ export default function App({
               onCreateProject={active && canEdit ? () => { changeView('projects'); setProjectToOpen('') } : undefined}
               onTransfer={active && canOwn && workspaces.filter(item => !v2 || item.role === 'owner').length > 1
                 ? () => setWorkspaceAction({ target: currentWorkspace, operation: 'transfer' }) : undefined}
-              onTrash={active && canEdit ? () => setManaging('trash') : undefined}
+              onTrash={active && canEdit ? () => showArea('trash') : undefined}
             /> : (
               <section className="hud-panel workspace-empty">
                 <PixelIcon name="workspace" size={32} illustrated />
@@ -1236,6 +1272,7 @@ export default function App({
           </>
         )}
 
+        </div>
       </ApplicationShell>
     </KnowledgeScope>
   )

@@ -209,7 +209,7 @@
   background: linear-gradient(170deg, var(--sidebar-start), var(--sidebar-end) 65%);
 }
 
-.sidebar-workspaces { display: grid; gap: var(--space-1); }
+.sidebar-workspaces { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 .sidebar-workspace-label { font: 600 .75rem system-ui, sans-serif; }
 .sidebar-workspace-selector { display: flex; align-items: center; gap: var(--space-1); }
 
@@ -259,15 +259,18 @@
 .sidebar :is(.workspace-item, .tree-label) > svg { color: currentColor; }
 .sidebar-divider { border-top: 1px solid var(--border); }
 
-.sidebar-trash {
+.sidebar-trash,
+.sidebar-system {
   display: grid;
   gap: var(--space-1);
-  margin-top: auto;
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
 
-.main-area:has(.notebook-reading) {
+.sidebar-trash { margin-top: auto; }
+.sidebar-system .section-label { text-transform: uppercase; }
+
+.main-area:not(.notebook-identity):has(.notebook-reading) {
   background: var(--surface);
 }
 

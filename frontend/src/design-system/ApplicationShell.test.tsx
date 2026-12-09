@@ -18,7 +18,7 @@ function setup(
   role: WorkspaceRole,
   metadata: unknown = { environment: 'dev', schema_version: 6005 },
   override?: (path: string) => Promise<Response> | undefined,
-  initial?: { workspace: string; sharing: boolean },
+  globalRole: 'member' | 'administrator' = 'member',
 ) {
   const workspace = { id: 'fixture', name: 'Principal', role, acl_version: 1 }
   const otherWorkspace = { id: 'isolated', name: 'Isolado', role: 'viewer', acl_version: 1 }
@@ -26,19 +26,21 @@ function setup(
     principal_id: 'synthetic-user',
     username: 'fixture',
     display_name: 'Pessoa de teste',
-    global_role: 'member',
+    global_role: globalRole,
     must_change_password: false,
     absolute_expires: 9999999999,
     idle_expires: 9999999999,
     csrf_token: 'a'.repeat(64),
   }, vi.fn())
   const onLogout = vi.fn()
-  const onAccount = vi.fn()
   const fetch = vi.fn(async (url: string, _options: RequestInit) => {
     const path = url.replace('/api/v2', '')
     const custom = override?.(path)
     if (custom) return custom
     if (path === '/runtime') return Response.json(metadata)
+    if (path === '/me/profile') return Response.json({ display_name: 'Pessoa de teste', username: 'fixture', email: null })
+    if (path.startsWith('/me/sessions')) return Response.json({ total: 0, items: [] })
+    if (path.startsWith('/admin/users?')) return Response.json({ total: 0, items: [] })
     if (path === '/workspaces') return Response.json([workspace, otherWorkspace])
     if (path === '/workspaces/fixture/pages') return Response.json([root, child])
     if (path === '/workspaces/fixture/projects') return Response.json([project])
@@ -81,14 +83,13 @@ function setup(
         <KnowledgeIdentity client={identity}>
           <App session={{ environment: 'indisponível', schema_version: 0, csrf_token: identity.session.csrf_token }}
             onLogout={onLogout} loggingOut={false} logoutError=""
-            onAccount={onAccount} identityName={identity.session.display_name}
-            initialWorkspace={initial?.workspace} initialSharing={initial?.sharing} />
+            identityName={identity.session.display_name} onPasswordChanged={vi.fn()} />
         </KnowledgeIdentity>
       </RuntimeProvider>
     </ThemeProvider>,
   )
 
-  return { fetch, onAccount, onLogout, user: userEvent.setup() }
+  return { fetch, onLogout, user: userEvent.setup() }
 }
 
 afterEach(() => {
@@ -101,7 +102,7 @@ afterEach(() => {
 
 describe('Application Shell do Notebook', () => {
   it('organiza os marcos da aplicação e exibe o runtime recebido', async () => {
-    const { onAccount, onLogout, user } = setup('owner')
+    const { onLogout, user } = setup('owner')
     const header = screen.getByRole('banner', { name: 'VillaZ Notebook' })
     expect(within(header).getByText('VillaZ Knowledge')).toBeTruthy()
     expect(within(header).getByText('Notebook')).toBeTruthy()
@@ -120,7 +121,7 @@ describe('Application Shell do Notebook', () => {
     await user.keyboard('{Enter}')
     await user.click(account)
     await user.click(screen.getByRole('menuitem', { name: 'Sair' }))
-    expect(onAccount).toHaveBeenCalledOnce()
+    expect(screen.getByRole('heading', { name: 'Minha conta' })).toBeTruthy()
     expect(onLogout).toHaveBeenCalledOnce()
   })
 
@@ -271,10 +272,13 @@ describe('Application Shell do Notebook', () => {
           target_id: null, action: 'PAGE_EDITED', result: 'success', correlation_id: 'isolated',
         }] }))
       }
-    }, { workspace: 'isolated', sharing: true })
+    })
     const main = within(screen.getByRole('main'))
-    await main.findByRole('heading', { name: 'Compartilhamento' })
     const sidebar = within(screen.getByRole('complementary', { name: 'Navegação do Notebook' }))
+    await main.findByRole('heading', { name: 'Principal' })
+    await user.selectOptions(sidebar.getByRole('combobox', { name: 'Workspace' }), 'isolated')
+    await user.click(sidebar.getByRole('button', { name: 'Compartilhamento' }))
+    await main.findByRole('heading', { name: 'Compartilhamento' })
     const selector = await main.findByRole('combobox', { name: 'Workspace de sua propriedade' }) as HTMLSelectElement
     expect(selector.value).toBe('isolated')
     expect(main.queryByRole('form', { name: 'Filtros de auditoria' })).toBeNull()
@@ -290,6 +294,59 @@ describe('Application Shell do Notebook', () => {
     await main.findByRole('heading', { name: 'Isolado' })
   })
 
+  it('mantém a sidebar, o workspace e o rascunho entre conta, compartilhamento e administração', async () => {
+    const { user } = setup('editor', undefined, undefined, 'administrator')
+    const confirm = vi.spyOn(window, 'confirm')
+    const sidebar = screen.getByRole('complementary', { name: 'Navegação do Notebook' })
+    const navigation = within(sidebar)
+    const tree = within(navigation.getByRole('navigation', { name: 'Árvore de páginas' }))
+    await user.click(await tree.findByRole('button', { name: root.title }))
+    await screen.findByRole('heading', { name: root.title })
+    await user.click(screen.getByRole('button', { name: 'Editar página' }))
+    const editor = screen.getByRole('textbox', { name: 'Conteúdo Markdown' }) as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'Rascunho na mesma sessão' } })
+    await user.click(navigation.getByRole('button', { name: `Recolher ${root.title}` }))
+
+    for (const name of ['Minha conta', 'Compartilhamento', 'Administração']) {
+      const destination = navigation.getByRole('button', { name })
+      await user.click(destination)
+      await screen.findByRole('heading', { name })
+      expect(screen.getByRole('complementary', { name: 'Navegação do Notebook' })).toBe(sidebar)
+      expect(destination.getAttribute('aria-current')).toBe('page')
+      expect((navigation.getByRole('combobox', { name: 'Workspace' }) as HTMLSelectElement).value).toBe('fixture')
+      expect(navigation.getByRole('button', { name: `Expandir ${root.title}` }).getAttribute('aria-expanded')).toBe('false')
+    }
+    await user.click(tree.getByRole('button', { name: root.title }))
+    expect(screen.getByRole('textbox', { name: 'Conteúdo Markdown' })).toBe(editor)
+    expect(editor.value).toBe('Rascunho na mesma sessão')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('abre a lixeira do workspace e a lista independente de workspaces excluídos no conteúdo principal', async () => {
+    const { user, fetch } = setup('editor', undefined, path => {
+      if (path === '/workspaces/fixture/management') return Promise.resolve(Response.json({
+        pages: [{ id: 'discarded-page', title: 'Página descartada', status: 'trashed' }],
+      }))
+      if (path === '/trashed-workspaces') return Promise.resolve(Response.json([
+        { id: 'discarded-workspace', name: 'Workspace descartado' },
+      ]))
+    })
+    const sidebar = within(screen.getByRole('complementary', { name: 'Navegação do Notebook' }))
+    const main = within(screen.getByRole('main'))
+    await main.findByRole('heading', { name: 'Principal' })
+    await user.click(sidebar.getByRole('button', { name: 'Lixeira' }))
+    await main.findByText('Página descartada')
+    expect(main.getByRole('button', { name: 'Recuperar' })).toBeTruthy()
+    expect(main.queryByRole('button', { name: 'Excluir permanentemente' })).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await user.click(sidebar.getByRole('button', { name: 'Workspaces excluídos' }))
+    await main.findByText('Workspace descartado')
+    expect(main.queryByText('Página descartada')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v2/trashed-workspaces')).toBe(true)
+  })
+
   it.each(['viewer', 'editor', 'owner'] as const)('preserva as ações permitidas para %s', async role => {
     const { user } = setup(role, null)
     const home = within(screen.getByRole('main'))
@@ -299,6 +356,7 @@ describe('Application Shell do Notebook', () => {
     await user.click(await home.findByRole('button', { name: root.title }))
     await screen.findByRole('heading', { name: root.title })
     const sidebar = screen.getByRole('complementary', { name: 'Navegação do Notebook' })
+    expect(within(sidebar).queryByRole('button', { name: 'Administração' })).toBeNull()
     const create = within(sidebar).getByRole('button', { name: 'Criar página' }) as HTMLButtonElement
     const trash = within(sidebar).getByRole('button', { name: 'Lixeira' }) as HTMLButtonElement
     expect(create.disabled).toBe(role === 'viewer')

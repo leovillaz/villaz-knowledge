@@ -133,7 +133,6 @@
 .identity-actionbar { flex-wrap: wrap; margin-block: var(--space-3); }
 .identity-scope { flex: 1 1 auto; margin: 0; font-size: .82rem; }
 .identity-user-label { font-weight: 700; }
-.identity-sidebar .workspace-item { width: 100%; }
 
 .notebook-identity .hud-panel,
 .identity-confirmation {
@@ -270,8 +269,6 @@
 
 @media (max-width: 720px) {
   .notebook-identity { padding-block: var(--space-3); }
-  .identity-sidebar .sidebar-content { flex-direction: row; flex-wrap: wrap; }
-  .identity-sidebar .workspace-item { width: auto; }
   .identity-page-heading > svg { width: 27px; height: 27px; }
   .app-shell:has(> .notebook-identity) > .notebook-header .theme-switcher select { width: 130px; }
 }
@@ -312,3 +309,8 @@
   .identity-users-table .identity-badge { max-width: 100%; padding-inline: 3px; font-size: .69rem; overflow-wrap: anywhere; }
   .identity-users-table .identity-user-label > svg { display: none; }
 }
+
+.trash-list { margin: 0; padding: 0; list-style: none; }
+.trash-list > li { flex-wrap: wrap; }
+.trash-list > li:last-child { border-bottom: 0; }
+.trash-list .editor-controls { flex-wrap: wrap; }

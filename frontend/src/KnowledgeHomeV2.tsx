@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import App from './App'
 import { useRuntime } from './RuntimeMetadata'
-import AccountShellV2 from './AccountShellV2'
-import AdminPanelV2 from './AdminPanelV2'
 import WorkspaceAccessBoundary from './WorkspaceAccessBoundary'
 
 import { KnowledgeIdentity } from './KnowledgeContext'
@@ -19,11 +17,6 @@ function KnowledgeHome({
   onPasswordChanged: () => void
 }) {
   const runtime = useRuntime()
-  const [account, setAccount] = useState(false)
-  const [admin, setAdmin] = useState(false)
-  const [sharing, setSharing] = useState(false)
-  const [lastWorkspace, setLastWorkspace] = useState('')
-
   useEffect(() => {
     function verify() {
       if (
@@ -51,40 +44,6 @@ function KnowledgeHome({
     }
   }, [client])
 
-  if (admin) {
-    return (
-      <AdminPanelV2
-        client={client}
-        onBack={() => setAdmin(false)}
-        onOpenKnowledge={() => {
-          setAdmin(false)
-          setAccount(false)
-        }}
-        onLogout={onLogout}
-      />
-    )
-  }
-
-  if (account) {
-    return (
-      <AccountShellV2
-        client={client}
-        onLogout={onLogout}
-        onPasswordChanged={onPasswordChanged}
-        onOpenKnowledge={() => setAccount(false)}
-        onOpenSharing={() => {
-          setSharing(true)
-          setAccount(false)
-        }}
-        onOpenAdmin={
-          client.session.global_role === 'administrator'
-            ? () => setAdmin(true)
-            : undefined
-        }
-      />
-    )
-  }
-
   return (
     <KnowledgeIdentity client={client}>
       <App
@@ -97,13 +56,7 @@ function KnowledgeHome({
         loggingOut={false}
         logoutError=""
         identityName={client.session.display_name}
-        initialWorkspace={lastWorkspace}
-        onWorkspaceSelected={setLastWorkspace}
-        initialSharing={sharing}
-        onAccount={() => {
-          setSharing(false)
-          setAccount(true)
-        }}
+        onPasswordChanged={onPasswordChanged}
       />
     </KnowledgeIdentity>
   )

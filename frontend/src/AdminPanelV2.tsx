@@ -1,5 +1,5 @@
 import PixelIcon from './design-system/PixelIcon'
-import IdentityFrame from './IdentityFrame'
+import IdentityHeading from './IdentityHeading'
 import IdentityDialog from './IdentityDialog'
 import ContextMenu from './ContextMenu'
 import {
@@ -60,7 +60,7 @@ type LoadState = {
 type Props = {
   client: IdentityClient
   onBack: () => void
-  onOpenKnowledge?: () => void
+  onBusyChange?: (busy: boolean) => void
   onLogout: () => void
 }
 
@@ -130,8 +130,7 @@ export default function AdminPanelV2(props: Props) {
 
 function Administration({
   client,
-  onBack,
-  onOpenKnowledge,
+  onBusyChange,
   onLogout,
 }: Props) {
   const sensitiveRequest = useContextualRequest(client)
@@ -272,6 +271,7 @@ function Administration({
 
     pending.current = true
     setBusy(true)
+    onBusyChange?.(true)
     setError('')
     setFeedback('')
 
@@ -299,6 +299,7 @@ function Administration({
 
     } finally {
       pending.current = false
+      onBusyChange?.(false)
 
       if (mounted.current && client.active) {
         setBusy(false)
@@ -458,21 +459,9 @@ function Administration({
   }
 
   return (
-    <IdentityFrame className="notebook-admin" title="Administração" icon="settings"
-      subtitle="Gerencie usuários, sessões e auditoria do sistema."
-      identityName={client.session.display_name} onAccount={onBack} onLogout={onLogout}
-      busy={busy} allowLogoutWhileBusy
-      navigation={onOpenKnowledge && (
-        <nav className="sidebar-content" aria-label="Administração do Notebook">
-          <button type="button" className="workspace-item" onClick={onOpenKnowledge} disabled={busy}>
-            <PixelIcon name="home" /> Início
-          </button>
-          <span className="workspace-item active" aria-current="page">
-            <PixelIcon name="settings" /> Administração
-          </span>
-        </nav>
-      )}
-    >
+    <div className="notebook-admin">
+      <IdentityHeading title="Administração" icon="settings"
+        subtitle="Gerencie usuários, sessões e auditoria do sistema." />
       <div className="editor-controls admin-tabs-v2">
         <button
           className={`hud-button ${tab === 'users' ? 'primary' : ''}`}
@@ -734,6 +723,6 @@ function Administration({
         </footer>
       )}
 
-    </IdentityFrame>
+    </div>
   )
 }

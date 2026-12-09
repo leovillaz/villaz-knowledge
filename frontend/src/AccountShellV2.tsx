@@ -1,5 +1,5 @@
 import PixelIcon from './design-system/PixelIcon'
-import IdentityFrame from './IdentityFrame'
+import IdentityHeading from './IdentityHeading'
 import {
   useEffect,
   useRef,
@@ -35,16 +35,14 @@ export default function AccountShellV2({
   client,
   onLogout,
   onPasswordChanged,
-  onOpenKnowledge,
-  onOpenAdmin,
-  onOpenSharing,
+  onBusyChange,
+  onDisplayNameChange,
 }: {
   client: IdentityClient
   onLogout: () => void
   onPasswordChanged: () => void
-  onOpenKnowledge?: () => void
-  onOpenAdmin?: () => void
-  onOpenSharing?: () => void
+  onBusyChange: (busy: boolean) => void
+  onDisplayNameChange: (name: string) => void
 }) {
   const [profile, setProfile] =
     useState<IdentityProfile | null>(null)
@@ -73,6 +71,7 @@ export default function AccountShellV2({
     if (!client.active) return
 
     setProfile(account)
+    onDisplayNameChange(account.display_name)
     setSpaces(workspaces)
     setSessions(activeSessions.items)
     setSessionCount(activeSessions.total)
@@ -111,7 +110,7 @@ export default function AccountShellV2({
         'visibilitychange', verify
       )
     }
-  }, [client])
+  }, [client, onDisplayNameChange])
 
   async function execute(
     operation: () => Promise<void>
@@ -120,6 +119,7 @@ export default function AccountShellV2({
 
     pending.current = true
     setBusy(true)
+    onBusyChange(true)
     setError('')
     setFeedback('')
 
@@ -135,6 +135,7 @@ export default function AccountShellV2({
       }
     } finally {
       pending.current = false
+      onBusyChange(false)
       if (client.active) setBusy(false)
     }
   }
@@ -152,6 +153,7 @@ export default function AccountShellV2({
 
       if (!client.active) return
       setProfile(updated)
+      onDisplayNameChange(updated.display_name)
       setFeedback('Perfil atualizado.')
     })
   }
@@ -236,26 +238,9 @@ export default function AccountShellV2({
   }
 
   return (
-    <IdentityFrame className="notebook-profile" title="Minha conta" icon="users"
-      subtitle={`${profile?.display_name ?? client.session.display_name} · ${client.session.global_role === 'administrator' ? 'Administrador' : 'Membro'}`}
-      identityName={profile?.display_name ?? client.session.display_name} onLogout={onLogout} busy={busy}
-      navigation={(onOpenKnowledge || onOpenSharing || onOpenAdmin) && (
-        <nav className="sidebar-content" aria-label="Navegação da conta">
-          {onOpenKnowledge && <button type="button" className="workspace-item" disabled={busy} onClick={onOpenKnowledge}>
-            <PixelIcon name="home" /> Voltar ao conhecimento
-          </button>}
-          <span className="workspace-item active" aria-current="page"><PixelIcon name="users" /> Minha conta</span>
-          {onOpenSharing && <button type="button" className="workspace-item" disabled={busy} onClick={onOpenSharing}>
-            <PixelIcon name="workspace" /> Compartilhamento
-          </button>}
-          {onOpenAdmin && client.session.global_role === 'administrator' && (
-            <button type="button" className="workspace-item" disabled={busy} onClick={onOpenAdmin}>
-              <PixelIcon name="admin" /> Administração
-            </button>
-          )}
-        </nav>
-      )}
-    >
+    <>
+      <IdentityHeading title="Minha conta" icon="users"
+        subtitle={`${profile?.display_name ?? client.session.display_name} · ${client.session.global_role === 'administrator' ? 'Administrador' : 'Membro'}`} />
       {error && (
         <p className="error-panel" role="alert">
           {error}
@@ -484,6 +469,6 @@ export default function AccountShellV2({
         </section>
 
       </div>
-    </IdentityFrame>
+    </>
   )
 }

@@ -1,4 +1,5 @@
 import PixelIcon from './design-system/PixelIcon'
+import IdentityHeading from './IdentityHeading'
 import {
   useEffect,
   useRef,
@@ -106,13 +107,9 @@ export default function WorkspaceSharingV2({
 
   return (
     <>
-      <header className="identity-page-heading">
-        <PixelIcon name="workspace" size={32} illustrated />
-        <div>
-          <h1>Compartilhamento</h1>
-          <p className="muted">Gerencie as permissões dos workspaces de sua propriedade.</p>
-        </div>
-      </header>
+      <IdentityHeading title="Compartilhamento" icon="workspace"
+        subtitle="Gerencie as permissões dos workspaces de sua propriedade." />
+
       {feedback && (
         <p role="status">{feedback}</p>
       )}
