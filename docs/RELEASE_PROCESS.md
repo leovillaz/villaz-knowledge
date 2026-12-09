@@ -1,5 +1,7 @@
 # Processo de release
 
+Para a Web v0.4.5 sobre SQLite v6, use o [procedimento específico da Notebook Edition](RELEASE_NOTEBOOK_V045.md). O fluxo Streamlit abaixo é histórico.
+
 > CP07: o procedimento abaixo é **legado Streamlit**. A preparação Web v6,
 > incluindo a separação de código/banco e o contrato de rollback, está em
 > [Release Web v6](RELEASE_WEB_V6.md). Não execute `switch-release.sh` para

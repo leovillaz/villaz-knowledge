@@ -43,21 +43,16 @@ O roteiro inicia Vite e Uvicorn em portas livres de loopback e cria os SQLite de
 
 ## Aceite técnico CP05
 
-Na venv Python 3.12 da release e com as dependências dos arquivos lock instaladas:
+Na raiz, com a venv Python 3.12 e as dependências dos locks instaladas, execute as etapas em sequência.
 
 ```bash
-PYTHONPATH=src:tests python -m unittest discover -s tests -v
-cd frontend
-npm test
-npm run build
+(cd frontend && npm test -- --maxWorkers=1)
+PYTHONPATH=src:tests .venv/bin/python -m unittest discover -s tests
+(cd frontend && VITE_VILLAZ_API_VERSION=2 npm run build)
+git diff --check
 ```
 
-Use dependências do lock e `npm ci` em uma cópia de build quando necessário.
-GnuPG é obrigatório para os testes de backup real. Nenhum teste deve utilizar
-acervo, chave GPG, serviço ou timer operacional. O CP05 valida software e
-fixtures; ensaio real controlado, concorrência e homologação de três contas
-continuam no CP06, publicação no CP07.
-
+Use GnuPG para os testes de backup com chaves descartáveis. O Chromium v1 usa o roteiro acima. Para v2, use o build compilado, o backend real e um SQLite v6 sintético isolado. Exercite login, autorização com perfis independentes, troca dos três temas, preservação de rascunho, busca, revisões e recuperação e exclusão na lixeira. Valide CSP e fontes locais. Use a [preparação da v0.4.5](RELEASE_NOTEBOOK_V045.md) para o ensaio de publicação e rollback.
 
 ## Homologação automatizada CP06
 

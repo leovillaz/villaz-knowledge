@@ -32,13 +32,13 @@ O **VillaZ Knowledge** nasce para transformar um histórico de conversas em uma 
 | Recurso | O que oferece |
 | :--- | :--- |
 | 💬 **Importação ChatGPT** | Pré-validação de arquivos JSON, preservação do registro original e estrutura de ramificações das conversas. |
-| 🔎 **Pesquisa rápida** | Busca textual em mensagens com **SQLite FTS5** e leitura pela interface Streamlit. |
+| 🔎 **Pesquisa rápida** | Busca textual em mensagens com **SQLite FTS5** e leitura pela interface web ou pelo Streamlit legado. |
 | 🗂️ **Projetos** | Organização do espaço de conhecimento em projetos. |
 | 📝 **Documentos Markdown** | Criação e edição com histórico de revisões, restauração e lixeira. |
 | 🛡️ **Integridade dos dados** | Esquema SQLite versionado, operações transacionais e testes automatizados. |
 | 🔐 **Backups criptografados** | Snapshot consistente do SQLite, criptografia assimétrica GPG e verificação por SHA-256; configuração opcional. |
 
-**Estágio atual:** projeto em desenvolvimento ativo. A associação de conversas a projetos está implementada; proveniência de documentos e decisões estruturadas permanecem planejadas.
+**v0.4.5 — Notebook Edition.** A interface web React com FastAPI v2 reúne conhecimento, conta, compartilhamento e administração na mesma navegação. A edição inclui três temas oficiais, Notebook Light, Notebook Dark e VillaZ Cyber, com fontes locais e ícones do VillaZ Notebook. A homologação manual foi aprovada em 09/12/2026. A candidata usa o SQLite v6 existente. A publicação permanece sujeita à autorização do CP06. [Changelog](CHANGELOG.md) · [Design System](docs/DESIGN_SYSTEM.md)
 
 ## 🏗️ Arquitetura em uma visão
 
@@ -113,6 +113,7 @@ As etapas são propostas e dependem de especificação e testes. Consulte o [roa
 | [💾 Backup e recuperação](docs/BACKUP.md) | Snapshots SQLite e criptografia GPG. |
 | [🧪 Desenvolvimento](docs/DEVELOPMENT.md) | Ambiente de desenvolvimento e testes. |
 | [🚀 Processo de release](docs/RELEASE_PROCESS.md) | Branches, revisão, release e rollback. |
+| [Publicação v0.4.5](docs/RELEASE_NOTEBOOK_V045.md) | Plano CP06 para atualizar a release Web preservando o SQLite v6. |
 | [🗃️ Migrações](docs/MIGRATIONS.md) | Evolução segura do esquema SQLite. |
 | [📍 Estado do projeto](docs/PROJECT_STATUS.md) | Implementado, validado e pendente. |
 | [🗺️ Roadmap](docs/ROADMAP.md) | Próximas funcionalidades propostas. |
@@ -127,7 +128,7 @@ A suíte automatizada roda em Python 3.12 pelo **GitHub Actions** a cada push ou
 
 [![Status do CI](https://github.com/leovillaz/villaz-knowledge/actions/workflows/tests.yml/badge.svg)](https://github.com/leovillaz/villaz-knowledge/actions/workflows/tests.yml)
 
-> **Privacidade primeiro:** o banco SQLite não é criptografado em repouso pelo aplicativo e não existe autenticação interna ou isolamento multiusuário. Não exponha o Streamlit diretamente à internet; para acesso em rede, configure um proxy autenticado e HTTPS. Exportações pessoais, bancos, backups e chaves privadas não devem ser versionados.
+> **Privacidade:** proteja o SQLite com permissões de arquivo e criptografia de disco. A Web v2 aplica autenticação e permissões por workspace e usa HTTPS com o proxy da instalação. O Streamlit legado requer proteção de acesso no proxy. Mantenha exportações pessoais, bancos, backups e chaves privadas fora do Git. [Segurança](docs/SECURITY.md)
 
 ## 🤝 Contribuições e licença
 

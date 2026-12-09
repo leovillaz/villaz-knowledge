@@ -38,3 +38,17 @@ A Fase 3.5 precede o editor visual, os bancos dinâmicos, MCP e RAG. As integra�
 ## Fase 4 — Editor visual de blocos
 
 Planejar o editor visual após administração de usuários e controle de acesso.
+
+## Após a Notebook Edition
+
+Itens levantados durante a homologação, sujeitos a especificação e priorização futura.
+
+| Item | Proposta |
+| --- | --- |
+| VK-007 | Ordenação configurável de projetos |
+| VK-008 | Biblioteca de workspaces |
+| VK-009 | Exclusão e recuperação de projetos |
+| VK-010 | Evolução da central de lixeira |
+| VK-011 | Seleção múltipla na lixeira |
+| VK-012 | Atalhos Markdown |
+| VK-013 | Central de ajuda |
