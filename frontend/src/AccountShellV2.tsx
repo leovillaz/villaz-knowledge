@@ -1,5 +1,5 @@
 import PixelIcon from './design-system/PixelIcon'
-import ThemeSwitcher from './design-system/ThemeSwitcher'
+import IdentityFrame from './IdentityFrame'
 import {
   useEffect,
   useRef,
@@ -8,7 +8,6 @@ import {
 } from 'react'
 
 import {
-  LogOut,
   Monitor,
   Folder,
   LockKeyhole,
@@ -20,8 +19,6 @@ import {
   type IdentityWorkspace,
   type IdentitySessionItem,
 } from './apiV2'
-
-import { RuntimeLabel } from './RuntimeMetadata'
 
 function formatDate(value: number) {
   return new Date(value * 1000)
@@ -239,74 +236,26 @@ export default function AccountShellV2({
   }
 
   return (
-    <main className="identity-shell-v2">
-      <header className="hud-panel identity-header-v2">
-        <ThemeSwitcher />
-        <div className="brand">
-          <img
-            src="/branding/villaz-logo.png"
-            alt="Logo oficial VillaZ"
-          />
-          <div>
-            <strong>VillaZ</strong>
-            <span>KNOWLEDGE</span>
-          </div>
-        </div>
-
-        <div>
-          <strong>
-            {profile?.display_name
-              ?? client.session.display_name}
-          </strong>
-          <p className="muted small">
-            {client.session.global_role === 'administrator'
-              ? 'Administrator' : 'Member'}
-          </p>
-        </div>
-
-        <button
-          className="hud-button"
-          disabled={busy}
-          onClick={onLogout}
-        >
-          <LogOut size={16} /> Sair
-        </button>
-      </header>
-
-      <p className="muted small">
-        <RuntimeLabel/>
-      </p>
-
-      {onOpenAdmin
-        && client.session.global_role === 'administrator'
-        && (
-        <button
-          className="hud-button primary"
-          disabled={busy}
-          onClick={onOpenAdmin}
-        >
-          <PixelIcon name="admin" size={16}/>
-          Administração
-        </button>
+    <IdentityFrame className="notebook-profile" title="Minha conta" icon="users"
+      subtitle={`${profile?.display_name ?? client.session.display_name} · ${client.session.global_role === 'administrator' ? 'Administrador' : 'Membro'}`}
+      identityName={profile?.display_name ?? client.session.display_name} onLogout={onLogout} busy={busy}
+      navigation={(onOpenKnowledge || onOpenSharing || onOpenAdmin) && (
+        <nav className="sidebar-content" aria-label="Navegação da conta">
+          {onOpenKnowledge && <button type="button" className="workspace-item" disabled={busy} onClick={onOpenKnowledge}>
+            <PixelIcon name="home" /> Voltar ao conhecimento
+          </button>}
+          <span className="workspace-item active" aria-current="page"><PixelIcon name="users" /> Minha conta</span>
+          {onOpenSharing && <button type="button" className="workspace-item" disabled={busy} onClick={onOpenSharing}>
+            <PixelIcon name="workspace" /> Compartilhamento
+          </button>}
+          {onOpenAdmin && client.session.global_role === 'administrator' && (
+            <button type="button" className="workspace-item" disabled={busy} onClick={onOpenAdmin}>
+              <PixelIcon name="admin" /> Administração
+            </button>
+          )}
+        </nav>
       )}
-
-      {onOpenSharing && (
-        <button className="hud-button"
-          disabled={busy}
-          onClick={onOpenSharing}>
-          <Folder size={16}/>
-          Compartilhamento
-        </button>
-      )}
-
-      {onOpenKnowledge && (
-        <button className="hud-button"
-          disabled={busy}
-          onClick={onOpenKnowledge}>
-          Voltar ao conhecimento
-        </button>
-      )}
-
+    >
       {error && (
         <p className="error-panel" role="alert">
           {error}
@@ -496,12 +445,15 @@ export default function AccountShellV2({
                     Início: {formatDate(session.created_at)}
                   </p>
                   <p className="muted small">
+                    Expiração: {formatDate(session.absolute_expires)}
+                  </p>
+                  <p className="muted small">
                     Inatividade: {formatDate(session.idle_expires)}
                   </p>
                 </div>
 
                 <button
-                  className="hud-button"
+                  className="hud-button danger"
                   disabled={busy}
                   onClick={() => revoke(session)}
                 >
@@ -511,32 +463,27 @@ export default function AccountShellV2({
             ))}
           </div>
         </section>
+        <section className="hud-panel">
+          <header className="panel-heading">
+            <PixelIcon name="security" size={16}/> Confirmar identidade
+          </header>
+          <div className="panel-body">
+            <form className="identity-form-v2"
+              onSubmit={reauthenticate}>
+              <label>
+                Senha atual
+                <input className="editor-input"
+                  name="password" type="password"
+                  autoComplete="current-password"
+                  maxLength={1024} required disabled={busy}/>
+              </label>
+              <button className="hud-button primary"
+                disabled={busy}>Confirmar identidade</button>
+            </form>
+          </div>
+        </section>
+
       </div>
-
-      <section className="hud-panel">
-        <header className="panel-heading">
-          <PixelIcon name="security" size={16}/> Confirmar identidade
-        </header>
-        <div className="panel-body">
-          <form className="identity-form-v2"
-            onSubmit={reauthenticate}>
-            <label>
-              Senha atual
-              <input className="editor-input"
-                name="password" type="password"
-                autoComplete="current-password"
-                maxLength={1024} required disabled={busy}/>
-            </label>
-            <button className="hud-button primary"
-              disabled={busy}>Confirmar identidade</button>
-          </form>
-        </div>
-      </section>
-
-      <footer className="identity-footer-v2">
-        <PixelIcon name="security" size={16}/>
-        <span>Identidade individual · API v2</span>
-      </footer>
-    </main>
+    </IdentityFrame>
   )
 }

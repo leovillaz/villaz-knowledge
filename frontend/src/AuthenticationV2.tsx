@@ -296,12 +296,12 @@ export default function AuthenticationV2() {
     Boolean(client?.session.must_change_password)
 
   return (
-    <main className="login-screen">
+    <main className="login-screen notebook-auth">
       <section
         className="hud-panel login-panel notebook-login"
         aria-labelledby="login-title"
       >
-        <NotebookLoginBrand />
+        <NotebookLoginBrand wordmark />
 
         <h1 id="login-title">
           {restricted
@@ -316,6 +316,7 @@ export default function AuthenticationV2() {
             key="password-change"
             className="identity-form-v2"
             onSubmit={changeTemporaryPassword}
+            aria-busy={busy}
           >
             <p className="muted small">
               Defina uma senha pessoal para continuar.
@@ -373,7 +374,7 @@ export default function AuthenticationV2() {
               disabled={busy}
             >
               <LockKeyhole size={16}/>
-              Alterar senha
+              {busy ? 'Processando…' : 'Alterar senha'}
             </button>
 
             <button
@@ -390,6 +391,7 @@ export default function AuthenticationV2() {
             key="identity-login"
             className="identity-form-v2"
             onSubmit={login}
+            aria-busy={busy}
           >
             <label>
               <span className="notebook-field-label"><PixelIcon name="users" /> Usuário</span>
@@ -440,9 +442,9 @@ export default function AuthenticationV2() {
           </form>
         )}
 
-        <p className="muted small">
-          <RuntimeLabel/>
-        </p>
+        <footer className="notebook-auth-runtime muted small">
+          <PixelIcon name="security" /> <RuntimeLabel/>
+        </footer>
       </section>
     </main>
   )

@@ -56,6 +56,7 @@ function KnowledgeHome({
       <WorkspaceSharingV2
         client={client}
         onBack={() => setSharing(false)}
+        onLogout={onLogout}
       />
     )
   }

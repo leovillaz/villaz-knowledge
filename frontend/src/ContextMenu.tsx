@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 import { createPortal } from 'react-dom'
 import { Ellipsis } from 'lucide-react'
 
-export type MenuAction = { label: string; run: () => void; disabled?: boolean }
+export type MenuAction = { label: string; run: () => void; disabled?: boolean; danger?: boolean }
 
 export default function ContextMenu({ label, actions, disabled, icon, triggerClass = 'context-trigger' }: {
   label: string
@@ -96,6 +96,7 @@ export default function ContextMenu({ label, actions, disabled, icon, triggerCla
           tabIndex={-1} style={position ?? undefined} onKeyDown={onKeyDown}>
           {actions.map(action => (
             <button key={action.label} type="button" role="menuitem" tabIndex={-1} disabled={action.disabled}
+              className={action.danger ? 'context-action-danger' : undefined}
               onClick={() => {
                 close(true)
                 action.run()

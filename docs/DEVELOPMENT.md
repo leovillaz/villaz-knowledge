@@ -82,3 +82,9 @@ A administração reutiliza o cabeçalho e a barra de status do Notebook, com na
 O workspace abre na Home. O índice de páginas serve à Home e à árvore lateral. O frontend só consulta o documento completo após uma seleção. O índice da API v2 traz título, posição e hierarquia, por isso a seção mostra **Páginas do workspace** na ordem retornada e omite datas. Na API v2, a Home consome o catálogo de projetos do workspace. Na API v1, a Home encaminha à biblioteca existente, cujo catálogo de projetos é compartilhado.
 
 Home e biblioteca reutilizam os cartões e as ações de projeto. O visualizador, a prévia do editor e as mensagens importadas usam a mesma renderização segura de Markdown. O campo do cabeçalho pesquisa páginas do workspace ativo. A busca por título ou conteúdo de conversas continua no acervo importado.
+
+### Identidade e administração
+
+Conta, administração e compartilhamento reutilizam o shell do Notebook e o indicador de runtime. A tabela administrativa usa a paginação da API. O catálogo administrativo de usuários aceita apenas `limit` e `offset`, por isso a tela não oferece filtros de usuário, perfil global ou estado. A auditoria mantém seus filtros de servidor e a separação entre eventos globais e do workspace.
+
+Os formulários para criar usuário e redefinir a senha temporária usam diálogos nativos estilizados. As confirmações sensíveis do navegador e a sequência de reautenticação contextual continuam nos fluxos existentes. Compartilhamento lista os workspaces em que a conta é proprietária.

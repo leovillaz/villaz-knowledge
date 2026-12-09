@@ -21,6 +21,11 @@ import {
   type IdentitySession,
 } from './apiV2'
 
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) { this.open = true },
+  close(this: HTMLDialogElement) { this.open = false },
+})
+
 const identity: IdentitySession = {
   principal_id: 'admin-a',
   username: 'admin',
@@ -169,6 +174,11 @@ function setup(
   }
 }
 
+function accountAction(label: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Ações de member' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: label }))
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -242,8 +252,9 @@ describe('Administration Panel v2', () => {
 
     await screen.findByText('Synthetic Member')
 
+    fireEvent.click(screen.getByRole('button', { name: 'Novo usuário' }))
     fireEvent.change(
-      screen.getByLabelText('Username'),
+      screen.getByLabelText('Usuário'),
       { target: { value: 'newmember' } },
     )
 
@@ -290,16 +301,39 @@ describe('Administration Panel v2', () => {
     expect(password.value).toBe('')
   })
 
+  it('renders a user table with the global profile and account status', async () => {
+    setup()
+    await screen.findByText('Synthetic Member')
+    expect(screen.getByRole('table', { name: 'Usuários' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Perfil global' })).toBeTruthy()
+    expect(screen.getByText('Membro')).toBeTruthy()
+    expect(screen.getByText('Ativo')).toBeTruthy()
+  })
+
+  it('clears the temporary password and uses the displayed version after confirming reset', async () => {
+    const { fetch } = setup()
+    await screen.findByText('Synthetic Member')
+    accountAction('Resetar senha')
+    const password = screen.getByLabelText('Nova senha temporária de member') as HTMLInputElement
+    fireEvent.change(password, { target: { value: temporaryPassword } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar reset' }))
+
+    await screen.findByText('Senha temporária definida. Novo login obrigatório.')
+    const reset = fetch.mock.calls.find(([url]) => url.endsWith('/member-a/reset-password'))
+    expect(JSON.parse(String(reset?.[1].body))).toEqual({
+      password: temporaryPassword,
+      expected_credential_version: 4,
+    })
+    expect(password.value).toBe('')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('uses the displayed credential version for role changes', async () => {
     const { fetch } = setup()
 
     await screen.findByText('Synthetic Member')
 
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Promover a Administrator',
-      })
-    )
+    accountAction('Promover a administrador')
 
     await waitFor(() => {
       const call = fetch.mock.calls.find(
@@ -328,11 +362,7 @@ describe('Administration Panel v2', () => {
     vi.mocked(window.confirm)
       .mockReturnValue(false)
 
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Desativar conta',
-      })
-    )
+    accountAction('Desativar conta')
 
     expect(fetch.mock.calls.some(
       ([, options]) => options.method === 'PATCH'
@@ -344,11 +374,7 @@ describe('Administration Panel v2', () => {
 
     await screen.findByText('Synthetic Member')
 
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Ver sessões',
-      })
-    )
+    accountAction('Ver sessões')
 
     await screen.findByText('Conta: member')
 
@@ -399,14 +425,10 @@ describe('Administration Panel v2', () => {
   })
 
   it('requests identity only after a challenge and retries the original version once', async () => {
-    Object.assign(HTMLDialogElement.prototype, {
-      showModal(this: HTMLDialogElement) { this.open = true },
-      close(this: HTMLDialogElement) { this.open = false },
-    })
     const { fetch } = setup(identity, 1, true)
     await screen.findByText('Synthetic Member')
     expect(screen.queryByLabelText('Senha atual')).toBeNull()
-    fireEvent.click(screen.getByRole('button', {name: 'Promover a Administrator'}))
+    accountAction('Promover a administrador')
     const input = await screen.findByLabelText('Senha atual') as HTMLInputElement
     fireEvent.change(input, {target: {value: temporaryPassword}})
     fireEvent.click(screen.getByRole('button', {name: 'Confirmar identidade'}))
@@ -419,13 +441,9 @@ describe('Administration Panel v2', () => {
   })
 
   it('does not retry a sensitive operation after contextual cancellation', async () => {
-    Object.assign(HTMLDialogElement.prototype, {
-      showModal(this: HTMLDialogElement) { this.open = true },
-      close(this: HTMLDialogElement) { this.open = false },
-    })
     const { fetch } = setup(identity, 1, true)
     await screen.findByText('Synthetic Member')
-    fireEvent.click(screen.getByRole('button', {name: 'Promover a Administrator'}))
+    accountAction('Promover a administrador')
     await screen.findByRole('dialog', {name: 'Confirmar identidade'})
     fireEvent.click(screen.getByRole('button', {name: 'Cancelar'}))
     await screen.findByText('Operação cancelada.')

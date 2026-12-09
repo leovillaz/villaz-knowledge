@@ -44,7 +44,17 @@ dialog.hud-panel::backdrop {
   }
 }
 
-.identity-confirmation { width: min(460px, 92vw); max-height: 90vh; overflow: auto; padding: 0; }
+dialog.identity-confirmation {
+  position: fixed;
+  inset: 0;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: auto;
+  padding: 0;
+}
+
+.identity-confirmation [hidden] { display: none; }
 
 .identity-dialog-actions {
   display: flex;

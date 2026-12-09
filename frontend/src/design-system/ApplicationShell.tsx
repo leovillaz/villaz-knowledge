@@ -8,11 +8,12 @@ function NotebookMarkers() {
   return <span className="notebook-markers" aria-hidden="true"><i /><i /><i /></span>
 }
 
-export function NotebookLoginBrand() {
+export function NotebookLoginBrand({ wordmark = false }: { wordmark?: boolean } = {}) {
   return (
     <>
       <header className="notebook-login-header">
         <NotebookMarkers />
+        {wordmark && <span className="notebook-login-wordmark" aria-hidden="true">VillaZ Knowledge</span>}
         <ThemeSwitcher />
       </header>
       <div className="notebook-login-brand">
@@ -38,7 +39,7 @@ export function NotebookHeader({
   search?: { query: string; onChange: (value: string) => void }
   identityName?: string
   onAccount?: () => void
-  onLogout: () => void
+  onLogout?: () => void
   loggingOut: boolean
   accountDisabled: boolean
   logoutDisabled: boolean
@@ -90,9 +91,9 @@ export function NotebookHeader({
             </>}
             actions={[
               { label: 'Minha conta', run: onAccount, disabled: accountDisabled },
-              { label: loggingOut ? 'Saindo…' : 'Sair', run: onLogout, disabled: loggingOut || logoutDisabled },
+              ...(onLogout ? [{ label: loggingOut ? 'Saindo…' : 'Sair', run: onLogout, disabled: loggingOut || logoutDisabled }] : []),
             ]} />
-        ) : (
+        ) : onLogout && (
           <button type="button" className="hud-button" disabled={loggingOut || logoutDisabled} onClick={onLogout}>
             <LogOut size={15} /> {loggingOut ? 'Saindo…' : 'Sair'}
           </button>
