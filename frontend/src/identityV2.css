@@ -212,7 +212,7 @@
 .identity-table thead { background: var(--elevated); }
 .identity-table tbody tr:last-child > * { border-bottom: 0; }
 .identity-table tbody tr:where(:hover, :focus-within) { background: var(--audit-stripe); }
-.identity-table small { display: block; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.identity-table small { display: block; color: var(--text-secondary); font-weight: 600; overflow-wrap: anywhere; }
 
 .identity-badge {
   display: inline-flex;

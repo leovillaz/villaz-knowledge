@@ -17,6 +17,8 @@ import WorkspaceDialog, { type WorkspaceOperation } from './WorkspaceDialog'
 import { WorkspaceTrashDialog } from './ContentLifecycle'
 import Library from './Library'
 import WorkspaceHome from './WorkspaceHome'
+import WorkspaceSharingV2 from './WorkspaceSharingV2'
+import AuditPanelV2 from './AuditPanelV2'
 import { confirmRevisionRestore, restorePageRevision } from './mutations'
 
 import {
@@ -176,7 +178,7 @@ function loadError(error: unknown, fallback: string) {
 
 export default function App({
   session, onLogout, loggingOut, logoutError,
-  identityName, onAccount,
+  identityName, onAccount, initialWorkspace = '', onWorkspaceSelected, initialSharing = false,
 }: {
   session: Session | null
   onLogout: () => void
@@ -184,11 +186,15 @@ export default function App({
   logoutError: string
   identityName?: string
   onAccount?: () => void
+  initialWorkspace?: string
+  onWorkspaceSelected?: (id: string) => void
+  initialSharing?: boolean
 }) {
   const active = session !== null
-  const { api, request, v2 } = useKnowledgeApi()
+  const { api, request, v2, client } = useKnowledgeApi()
   const runtime = useRuntime()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const preferredWorkspace = useRef(initialWorkspace)
   const [workspace, setWorkspace] = useState('')
   const [index, setIndex] = useState<{ workspace: string; pages: PageNode[]; error?: string }>()
   const [workspaceLoading, setWorkspaceLoading] = useState(true)
@@ -221,7 +227,9 @@ export default function App({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<DraftState>({ dirty: false, saving: false })
   const [view, setView] =
-    useState<'home' | 'pages' | 'projects' | 'conversations'>('home')
+    useState<'home' | 'pages' | 'projects' | 'conversations' | 'sharing' | 'workspace-audit'>(
+      initialSharing ? 'sharing' : 'home'
+    )
   const [projectToOpen, setProjectToOpen] = useState<string | null>(null)
   const [conversationToOpen, setConversationToOpen] = useState('')
   const [pageToOpen, setPageToOpen] = useState('')
@@ -258,7 +266,8 @@ export default function App({
       if (controller.signal.aborted) return
       setWorkspaces(spaces)
       setWorkspace(current => spaces.some(item => item.id === current) ? current
-        : spaces.find(w => w.name === 'Principal')?.id
+        : spaces.find(w => w.id === preferredWorkspace.current)?.id
+        || spaces.find(w => w.name === 'Principal')?.id
         || spaces[0]?.id || ''
       )
       setWorkspaceLoading(false)
@@ -271,6 +280,14 @@ export default function App({
 
     return () => controller.abort()
   }, [active])
+
+  useEffect(() => {
+    if (!workspaceLoading) onWorkspaceSelected?.(workspace)
+  }, [workspace, workspaceLoading, onWorkspaceSelected])
+
+  useEffect(() => {
+    document.getElementById('notebook-main')?.scrollTo?.({ top: 0 })
+  }, [view, selected, workspace])
 
   useEffect(() => {
     setIndex(undefined)
@@ -519,7 +536,7 @@ export default function App({
     else setManaging(pageAction.action)
   }, [pageAction, view, loading, page])
 
-  function openWorkspace(id: string) {
+  function openWorkspace(id: string, next: 'home' | 'sharing' = 'home') {
     if (v2) {
       if (editing && workspace === id && view === 'pages') return
       if (!leavePage()) return
@@ -527,7 +544,7 @@ export default function App({
     setPageAction(null)
     setPageToOpen('')
     setQuery('')
-    setView('home')
+    setView(next)
     setWorkspace(id)
     setSidebar(false)
     return true
@@ -553,6 +570,13 @@ export default function App({
         ).length > 1 ? [
           { label: 'Mover página existente', run: () => open('transfer') }
         ] : []),
+        ...(v2 && owner ? [{
+          label: 'Auditoria do workspace',
+          run: () => {
+            setQuery('')
+            changeView('workspace-audit')
+          },
+        }] : []),
         { label: 'Abrir lixeira', run: () => {
           openWorkspace(target.id)
           setManaging('trash')
@@ -729,6 +753,7 @@ export default function App({
 
       <ApplicationShell
         collapsed={sidebarCollapsed}
+        mainClassName={view === 'sharing' || view === 'workspace-audit' ? 'notebook-identity' : undefined}
         header={
           <NotebookHeader
             navigation={<>
@@ -740,7 +765,10 @@ export default function App({
               </button>
               {mobileMenu}
             </>}
-            search={{ query, onChange: setQuery }}
+            search={{ query, onChange: value => {
+              if (!query.trim() && value.trim()) document.getElementById('notebook-main')?.scrollTo?.({ top: 0 })
+              setQuery(value)
+            } }}
             identityName={identityName}
             onAccount={onAccount ? () => {
               if (!navigationBusy && confirmLeavingDraft()) onAccount()
@@ -774,7 +802,8 @@ export default function App({
                 <div className="sidebar-workspace-selector">
                   <div className="sidebar-workspace-select">
                     <PixelIcon name="workspace" />
-                    <select id="notebook-workspace" value={workspace} onChange={event => openWorkspace(event.target.value)}
+                    <select id="notebook-workspace" value={workspace}
+                      onChange={event => openWorkspace(event.target.value, view === 'sharing' ? 'sharing' : 'home')}
                       disabled={navigationBusy || !workspaces.length}>
                       {!workspace && <option value="">Nenhum workspace</option>}
                       {workspaces.map(item => (
@@ -951,7 +980,23 @@ export default function App({
           </Panel>
         )}
 
-        {view === 'home' ? (
+        {view === 'sharing' ? (
+          client && <WorkspaceSharingV2 client={client} selected={workspace}
+            onSelect={id => openWorkspace(id, 'sharing')} onWorkspacesUpdated={setWorkspaces} />
+        ) : view === 'workspace-audit' ? (
+          <>
+            <header className="identity-page-heading">
+              <PixelIcon name="history" size={32} illustrated />
+              <div>
+                <h1>Auditoria · {workspaceName}</h1>
+                <p className="muted">Atividades registradas neste workspace.</p>
+              </div>
+            </header>
+            {client && currentWorkspace?.role === 'owner'
+              ? <AuditPanelV2 key={workspace} client={client} path={`/workspaces/${encodeURIComponent(workspace)}/audit`} />
+              : <p className="identity-empty muted">Somente o proprietário pode consultar esta auditoria.</p>}
+          </>
+        ) : view === 'home' ? (
           workspaceLoading ? <p className="knowledge-state" role="status">Carregando workspaces…</p>
             : workspaceError ? <div className="error-panel" role="alert">
               {workspaceError} <button type="button" onClick={() => window.location.reload()}>Tentar novamente</button>
@@ -970,7 +1015,6 @@ export default function App({
               onCreatePage={active && canEdit ? () => setCreating({ kind: 'page', root: true }) : undefined}
               onProject={id => { changeView('projects'); setProjectToOpen(id) }}
               onCreateProject={active && canEdit ? () => { changeView('projects'); setProjectToOpen('') } : undefined}
-              onProjects={() => changeView('projects')}
               onTransfer={active && canOwn && workspaces.filter(item => !v2 || item.role === 'owner').length > 1
                 ? () => setWorkspaceAction({ target: currentWorkspace, operation: 'transfer' }) : undefined}
               onTrash={active && canEdit ? () => setManaging('trash') : undefined}

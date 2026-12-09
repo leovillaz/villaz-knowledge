@@ -1,5 +1,4 @@
 import PixelIcon from './design-system/PixelIcon'
-import IdentityFrame from './IdentityFrame'
 import {
   useEffect,
   useRef,
@@ -13,7 +12,6 @@ import {
   V2ApiError,
 } from './apiV2'
 
-import AuditPanelV2 from './AuditPanelV2'
 import { useContextualRequest } from './ContextualReauthentication'
 
 type MemberRole = 'owner' | 'editor' | 'viewer'
@@ -45,15 +43,16 @@ function message(error: unknown) {
 
 export default function WorkspaceSharingV2({
   client,
-  onBack,
-  onLogout,
+  selected,
+  onSelect,
+  onWorkspacesUpdated,
 }: {
   client: IdentityClient
-  onBack: () => void
-  onLogout?: () => void
+  selected: string
+  onSelect: (id: string) => void
+  onWorkspacesUpdated?: (items: IdentityWorkspace[]) => void
 }) {
   const [epoch, setEpoch] = useState(0)
-  const [selected, setSelected] = useState('')
   const [feedback, setFeedback] = useState('')
 
   const [state, setState] = useState<{
@@ -74,10 +73,7 @@ export default function WorkspaceSharingV2({
 
       setState({ epoch, items: owned })
 
-      setSelected(old =>
-        owned.some(item => item.id === old)
-          ? old : owned[0]?.id || ''
-      )
+      if (epoch > 0) onWorkspacesUpdated?.(items)
 
     }).catch(error => {
       if (!cancelled && client.active) {
@@ -92,7 +88,7 @@ export default function WorkspaceSharingV2({
       cancelled = true
     }
 
-  }, [client, epoch])
+  }, [client, epoch, onWorkspacesUpdated])
 
   const current = state?.epoch === epoch
     ? state : undefined
@@ -109,11 +105,14 @@ export default function WorkspaceSharingV2({
   }
 
   return (
-    <IdentityFrame className="notebook-sharing" title="Compartilhamento" icon="workspace"
-      subtitle="Permissões e auditoria dos workspaces de sua propriedade."
-      identityName={client.session.display_name} onAccount={onBack} onLogout={onLogout}
-      workspace={workspace?.name}
-    >
+    <>
+      <header className="identity-page-heading">
+        <PixelIcon name="workspace" size={32} illustrated />
+        <div>
+          <h1>Compartilhamento</h1>
+          <p className="muted">Gerencie as permissões dos workspaces de sua propriedade.</p>
+        </div>
+      </header>
       {feedback && (
         <p role="status">{feedback}</p>
       )}
@@ -141,12 +140,13 @@ export default function WorkspaceSharingV2({
               Workspace de sua propriedade
               <select
                 className="manage-select"
-                value={selected}
+                value={workspace?.id ?? ''}
                 onChange={event => {
-                  setSelected(event.target.value)
+                  onSelect(event.target.value)
                   setFeedback('')
                 }}
               >
+                {!workspace && <option value="" disabled>Selecione um workspace de sua propriedade</option>}
                 {current?.items?.map(item => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -166,7 +166,7 @@ export default function WorkspaceSharingV2({
           onChanged={changed}
         />
       )}
-    </IdentityFrame>
+    </>
   )
 }
 
@@ -548,8 +548,6 @@ function MembersPanel({
           </div>
         </section>
       </div>
-
-      <AuditPanelV2 client={client} path={`${path}/audit`}/>
     </>
   )
 }

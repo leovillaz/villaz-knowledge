@@ -284,6 +284,7 @@ export function useKnowledgeApi() {
   return useMemo(() => {
     if (!client) {
       return {
+        client: null,
         api: legacy.api as ContentApi,
         request: legacy.request,
         v2: false,
@@ -294,6 +295,7 @@ export function useKnowledgeApi() {
     }
 
     return {
+      client,
       ...createKnowledgeTransport(
         client, workspace
       ),

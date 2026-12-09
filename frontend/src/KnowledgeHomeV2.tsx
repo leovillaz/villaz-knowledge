@@ -4,7 +4,6 @@ import App from './App'
 import { useRuntime } from './RuntimeMetadata'
 import AccountShellV2 from './AccountShellV2'
 import AdminPanelV2 from './AdminPanelV2'
-import WorkspaceSharingV2 from './WorkspaceSharingV2'
 import WorkspaceAccessBoundary from './WorkspaceAccessBoundary'
 
 import { KnowledgeIdentity } from './KnowledgeContext'
@@ -23,6 +22,7 @@ function KnowledgeHome({
   const [account, setAccount] = useState(false)
   const [admin, setAdmin] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [lastWorkspace, setLastWorkspace] = useState('')
 
   useEffect(() => {
     function verify() {
@@ -51,16 +51,6 @@ function KnowledgeHome({
     }
   }, [client])
 
-  if (sharing) {
-    return (
-      <WorkspaceSharingV2
-        client={client}
-        onBack={() => setSharing(false)}
-        onLogout={onLogout}
-      />
-    )
-  }
-
   if (admin) {
     return (
       <AdminPanelV2
@@ -82,7 +72,10 @@ function KnowledgeHome({
         onLogout={onLogout}
         onPasswordChanged={onPasswordChanged}
         onOpenKnowledge={() => setAccount(false)}
-        onOpenSharing={() => setSharing(true)}
+        onOpenSharing={() => {
+          setSharing(true)
+          setAccount(false)
+        }}
         onOpenAdmin={
           client.session.global_role === 'administrator'
             ? () => setAdmin(true)
@@ -104,7 +97,13 @@ function KnowledgeHome({
         loggingOut={false}
         logoutError=""
         identityName={client.session.display_name}
-        onAccount={() => setAccount(true)}
+        initialWorkspace={lastWorkspace}
+        onWorkspaceSelected={setLastWorkspace}
+        initialSharing={sharing}
+        onAccount={() => {
+          setSharing(false)
+          setAccount(true)
+        }}
       />
     </KnowledgeIdentity>
   )

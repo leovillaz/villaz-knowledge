@@ -90,6 +90,6 @@ Home e biblioteca reutilizam os cartões e as ações de projeto. O visualizador
 
 ### Identidade e administração
 
-Conta, administração e compartilhamento reutilizam o shell do Notebook e o indicador de runtime. A tabela administrativa usa a paginação da API. O catálogo administrativo de usuários aceita apenas `limit` e `offset`, por isso a tela não oferece filtros de usuário, perfil global ou estado. A auditoria mantém seus filtros de servidor e a separação entre eventos globais e do workspace.
+Conta, administração e compartilhamento reutilizam o shell do Notebook e o indicador de runtime. A tabela administrativa usa a paginação da API. O catálogo administrativo de usuários aceita apenas `limit` e `offset`, por isso a tela não oferece filtros de usuário, perfil global ou estado. A auditoria administrativa fica na administração. O proprietário abre a auditoria do workspace pelo menu **Ações do workspace → Auditoria do workspace**. As duas telas mantêm seus filtros de servidor.
 
 Os formulários para criar usuário e redefinir a senha temporária usam diálogos nativos estilizados. As confirmações sensíveis do navegador e a sequência de reautenticação contextual continuam nos fluxos existentes. Compartilhamento lista os workspaces em que a conta é proprietária.

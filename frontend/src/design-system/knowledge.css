@@ -66,7 +66,7 @@
 .project-entry .project-card:focus-visible { outline-offset: -3px; }
 .project-grid .project-entry.selected { border-color: var(--information); }
 .project-card .notebook-project-open { margin-top: auto; }
-.project-card > small.success { color: var(--muted); }
+.project-card > small.success { color: var(--text-secondary); }
 
 .workspace-page-list {
   margin: 0;
@@ -118,12 +118,14 @@
 .document-trail [aria-current="page"] { color: var(--text); font-weight: 700; }
 
 .notebook-reading .notebook-page-text {
-  max-width: 74ch;
   min-height: 0;
   font-family: system-ui, sans-serif;
-  font-size: .95rem;
+  font-size: 1rem;
   line-height: 1.72;
 }
+
+.notebook-page-text > :is(p, ul, ol, blockquote, dl) { max-inline-size: 74ch; }
+.notebook-page-text pre code { font-size: .8125rem; line-height: 1.55; }
 
 .page-header .page-icon,
 .notebook-reading .notebook-inspector-toggle { color: var(--information); }
@@ -159,7 +161,12 @@
 .markdown-content hr { border: 0; border-top: 1px solid var(--border); }
 .markdown-table-scroll { max-width: 100%; overflow-x: auto; }
 .markdown-table-scroll:focus-visible { outline: 2px solid var(--information); outline-offset: 2px; }
-.markdown-table-scroll table { min-width: max-content; }
+.markdown-table-scroll table {
+  display: table;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+}
 .markdown-content .markdown-table-scroll :is(th, td) { padding: var(--space-2) var(--space-3); }
 .markdown-content .markdown-table-scroll th { background: var(--elevated); }
 

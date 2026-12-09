@@ -385,7 +385,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-.metadata span { color: var(--muted); }
+.metadata span { color: var(--text-secondary); }
 .success { color: var(--success); }
 
 .linked-item, .source-item {
@@ -426,8 +426,8 @@ h1 {
   font-size: 11px;
 }
 
-.muted { color: var(--muted); }
-.small { font-size: .75rem; }
+.muted { color: var(--text-secondary); }
+.small { font-size: .8125rem; }
 
 .loading {
   padding: 40px 20px;
@@ -476,7 +476,7 @@ h1 {
   border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: .8125rem;
   font-weight: 700;
   letter-spacing: 0;
 }
@@ -807,14 +807,16 @@ button:disabled {
 }
 
 .project-card > span {
-  font-size: 13px;
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .project-card > small {
   font-family: var(--font-code);
-  font-size: 10px;
+  font-size: .75rem;
 }
 
 .library-form {
@@ -988,6 +990,8 @@ button:disabled {
 }
 
 .context-menu button {
+  font-size: .875rem;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: var(--space-2);

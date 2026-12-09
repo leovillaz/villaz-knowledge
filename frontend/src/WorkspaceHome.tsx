@@ -6,7 +6,7 @@ import PixelIcon from './design-system/PixelIcon'
 
 export default function WorkspaceHome({
   workspace, pages, pagesLoading, pagesError, onRetryPages, onPage,
-  onCreatePage, onProject, onCreateProject, onProjects, onTransfer, onTrash,
+  onCreatePage, onProject, onCreateProject, onTransfer, onTrash,
 }: {
   workspace: Workspace
   pages: PageNode[]
@@ -17,7 +17,6 @@ export default function WorkspaceHome({
   onCreatePage?: () => void
   onProject: (id: string) => void
   onCreateProject?: () => void
-  onProjects: () => void
   onTransfer?: () => void
   onTrash?: () => void
 }) {
@@ -61,7 +60,6 @@ export default function WorkspaceHome({
           {onCreateProject && <button type="button" className="hud-button" onClick={onCreateProject}>
             <PixelIcon name="add" /> Novo projeto
           </button>}
-          <button type="button" className="hud-button" onClick={onProjects}>Abrir biblioteca de projetos</button>
         </header>
         {!v2 ? (
           <p className="knowledge-state muted">Nesta versão da API, o catálogo de projetos é compartilhado entre workspaces.</p>

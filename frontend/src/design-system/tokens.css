@@ -13,6 +13,7 @@
 :root {
   --font-pixel: 'Press Start 2P', monospace;
   --focus-ring: var(--information);
+  --text-secondary: color-mix(in srgb, var(--muted) 78%, var(--text));
   --control-outline: color-mix(in srgb, var(--muted) 90%, var(--border));
   --action-fill: var(--text);
   --action-ink: var(--surface);

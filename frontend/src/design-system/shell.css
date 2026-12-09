@@ -9,6 +9,27 @@
 .app-shell.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
 .sidebar-collapsed > .sidebar { display: none; }
 
+@media (min-width: 721px) {
+  .app-shell:has(> #app-sidebar) {
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .app-shell:has(> #app-sidebar) > .main-area {
+    overflow: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .app-shell #app-sidebar .sidebar-content {
+    position: static;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    overscroll-behavior-y: contain;
+  }
+}
+
 .notebook-header {
   grid-area: header;
   display: flex;
@@ -92,6 +113,8 @@
   padding: var(--space-4);
 }
 
+#app-sidebar .sidebar-content > * { flex-shrink: 0; }
+
 .sidebar .section-label {
   color: var(--text);
   font: 400 .5rem/1.7 var(--font-pixel);
@@ -121,9 +144,9 @@
   padding: var(--space-2) var(--space-4);
   background: var(--surface);
   border-top: 1px solid var(--shell-outline);
-  color: var(--muted);
+  color: var(--text-secondary);
   font-family: var(--font-code);
-  font-size: .75rem;
+  font-size: .8125rem;
 }
 
 .notebook-status span {
@@ -218,7 +241,7 @@
   min-height: 36px;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-small);
-  font: 500 .8125rem system-ui, sans-serif;
+  font: 600 .875rem system-ui, sans-serif;
 }
 
 .sidebar .workspace-item.active,
@@ -231,7 +254,9 @@
 
 .sidebar .tree-row { border-radius: var(--radius-small); }
 .sidebar .tree-row:hover { box-shadow: inset 0 0 0 1px var(--border); }
-.sidebar .tree-label { font: 500 .8125rem system-ui, sans-serif; }
+.sidebar .tree-label { font: 500 .875rem system-ui, sans-serif; color: var(--text-secondary); }
+.sidebar .tree-row.selected .tree-label { color: var(--text); }
+.sidebar :is(.workspace-item, .tree-label) > svg { color: currentColor; }
 .sidebar-divider { border-top: 1px solid var(--border); }
 
 .sidebar-trash {
@@ -285,7 +310,7 @@
 }
 
 .notebook-reading .inspector .panel-body { padding: var(--space-2) 0 var(--space-3); }
-.notebook-reading .inspector { gap: var(--space-2); }
+.notebook-reading .inspector { gap: var(--space-2); font: .875rem/1.5 system-ui, sans-serif; }
 .notebook-reading .inspector .metadata { grid-template-columns: minmax(78px, max-content) 1fr; row-gap: var(--space-1); }
 .notebook-reading .inspector .hud-panel { margin-bottom: var(--space-2); }
 .notebook-reading .inspector p { margin-block: var(--space-1); }

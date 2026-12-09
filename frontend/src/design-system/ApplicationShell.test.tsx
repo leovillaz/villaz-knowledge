@@ -18,6 +18,7 @@ function setup(
   role: WorkspaceRole,
   metadata: unknown = { environment: 'dev', schema_version: 6005 },
   override?: (path: string) => Promise<Response> | undefined,
+  initial?: { workspace: string; sharing: boolean },
 ) {
   const workspace = { id: 'fixture', name: 'Principal', role, acl_version: 1 }
   const otherWorkspace = { id: 'isolated', name: 'Isolado', role: 'viewer', acl_version: 1 }
@@ -80,7 +81,8 @@ function setup(
         <KnowledgeIdentity client={identity}>
           <App session={{ environment: 'indisponível', schema_version: 0, csrf_token: identity.session.csrf_token }}
             onLogout={onLogout} loggingOut={false} logoutError=""
-            onAccount={onAccount} identityName={identity.session.display_name} />
+            onAccount={onAccount} identityName={identity.session.display_name}
+            initialWorkspace={initial?.workspace} initialSharing={initial?.sharing} />
         </KnowledgeIdentity>
       </RuntimeProvider>
     </ThemeProvider>,
@@ -182,6 +184,8 @@ describe('Application Shell do Notebook', () => {
     const main = within(screen.getByRole('main'))
     await main.findByRole('heading', { name: 'Principal' })
     expect(await main.findByText(project.description)).toBeTruthy()
+    expect(main.queryByRole('button', { name: 'Abrir biblioteca de projetos' })).toBeNull()
+    expect(main.getByRole('button', { name: 'Novo projeto' })).toBeTruthy()
     expect(await main.findByRole('button', { name: child.title })).toBeTruthy()
     expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v2/pages/'))).toBe(false)
     await user.click(main.getByRole('button', { name: /Projeto da fixture/ }))
@@ -252,6 +256,40 @@ describe('Application Shell do Notebook', () => {
     expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v2/workspaces/fixture/conversations?'))).toBe(true)
   })
 
+  it('mantém o workspace selecionado em Compartilhamento e abre a auditoria pelo menu do proprietário', async () => {
+    const { fetch, user } = setup('owner', undefined, path => {
+      if (path === '/workspaces') return Promise.resolve(Response.json([
+        { id: 'fixture', name: 'Principal', role: 'owner', acl_version: 1 },
+        { id: 'isolated', name: 'Isolado', role: 'owner', acl_version: 2 },
+      ]))
+      if (path === '/workspaces/isolated/members') {
+        return Promise.resolve(Response.json({ workspace_id: 'isolated', acl_version: 2, items: [] }))
+      }
+      if (path.startsWith('/workspaces/isolated/audit?')) {
+        return Promise.resolve(Response.json({ total: 1, items: [{
+          id: 'isolated-event', occurred_at: 1796601600, actor_id: 'synthetic-user',
+          target_id: null, action: 'PAGE_EDITED', result: 'success', correlation_id: 'isolated',
+        }] }))
+      }
+    }, { workspace: 'isolated', sharing: true })
+    const main = within(screen.getByRole('main'))
+    await main.findByRole('heading', { name: 'Compartilhamento' })
+    const sidebar = within(screen.getByRole('complementary', { name: 'Navegação do Notebook' }))
+    const selector = await main.findByRole('combobox', { name: 'Workspace de sua propriedade' }) as HTMLSelectElement
+    expect(selector.value).toBe('isolated')
+    expect(main.queryByRole('form', { name: 'Filtros de auditoria' })).toBeNull()
+    expect(fetch.mock.calls.some(([url]) => url.includes('/audit'))).toBe(false)
+
+    await user.click(sidebar.getByRole('button', { name: 'Ações do workspace Isolado' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Auditoria do workspace' }))
+    await main.findByRole('heading', { name: 'Auditoria · Isolado' })
+    await within(await main.findByRole('table', { name: 'Eventos de auditoria' })).findByText('Página editada')
+    expect(main.getByRole('form', { name: 'Filtros de auditoria' })).toBeTruthy()
+    expect(fetch.mock.calls.some(([url]) => url.includes('/admin/audit'))).toBe(false)
+    await user.click(sidebar.getByRole('button', { name: 'Início' }))
+    await main.findByRole('heading', { name: 'Isolado' })
+  })
+
   it.each(['viewer', 'editor', 'owner'] as const)('preserva as ações permitidas para %s', async role => {
     const { user } = setup(role, null)
     const home = within(screen.getByRole('main'))
@@ -275,6 +313,7 @@ describe('Application Shell do Notebook', () => {
       await user.keyboard('{ArrowDown}')
       expect(!!screen.queryByRole('menuitem', { name: 'Renomear' })).toBe(role === 'owner')
       expect(!!screen.queryByRole('menuitem', { name: 'Excluir workspace' })).toBe(role === 'owner')
+      expect(!!screen.queryByRole('menuitem', { name: 'Auditoria do workspace' })).toBe(role === 'owner')
     }
 
     const status = screen.getByRole('contentinfo', { name: 'Metadados da aplicação' })
